@@ -9,7 +9,7 @@ App Android que deixa o som do celular mais alto que o máximo: de 100% até 300
 - **Volume do celular** na mesma tela, com o botão "Pôr no máximo" (o reforço soma por cima dele).
 - Continua ligado com a tela apagada; uma notificação mostra o volume e tem o botão **Desligar**.
 
-Por dentro, liga um `Visualizer` na saída geral (por isso pede a permissão de microfone; nada é gravado), que faz a música passar pelo caminho onde os efeitos agem, e usa o `LoudnessEnhancer` do Android na mistura de áudio do sistema (sessão 0), religado sempre que uma música começa a tocar. O ganho vai de 0 (100%) a +67,5 dB (300%), subindo por igual: o efeito tem um limitador embutido que "come" quase todo reforço pequeno quando a música já vem gravada alta, então ele precisa ser forte para dar diferença. Acima de 200% o som fica bem comprimido e pode cansar o ouvido.
+Por dentro, no Android 9 ou mais novo, usa o `DynamicsProcessing` na mistura de áudio do sistema (sessão 0), em prioridade máxima: ganho na entrada de 0 a +15 dB (100% a 300%), compressor de 10 faixas (razão 5,5, limiar -12 dB), equalizadores neutros e um limitador por canal com até +6 dB depois dele. Junto liga um `Visualizer` na saída geral (por isso pede a permissão de microfone; nada é gravado). Tudo é recriado quando uma música começa ou o fone muda. No Android 7 e 8, usa o `LoudnessEnhancer`. Esses ajustes vieram de estudar quais recursos do Android o EZ Booster usa, o único app testado que aumentou o YouTube Music num Xiaomi.
 
 ## Instalar
 

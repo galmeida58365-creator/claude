@@ -44,6 +44,7 @@ public class BoostService extends Service {
     static String info = "";
 
     private LoudnessEnhancer geralLe;
+    private Motor28 geralDp;
     /**
      * Visualizador ligado na saída geral, como o EZ Booster faz. Ele não mostra nada: só de existir,
      * faz o Android passar a música pelo caminho onde o reforço age. Precisa da permissão de microfone
@@ -92,6 +93,16 @@ public class BoostService extends Service {
      * quando a música já vem gravada alta; o som de teste, baixinho, enganava.
      */
     static final double GANHO_POR_PONTO = 33.75;
+
+    /** Reforço do DynamicsProcessing (Android 9+): de 0 (100%) a +15 dB (300%). */
+    static float reforcoDb(int pct) {
+        return (pct - 100) * 0.075f;
+    }
+
+    /** O que a tela mostra embaixo da porcentagem. */
+    static float dbMostrado(int pct) {
+        return Build.VERSION.SDK_INT >= 28 ? reforcoDb(pct) : milibeis(pct) / 100f;
+    }
 
     static int milibeis(int pct) {
         return (int) Math.round((pct - 100) * GANHO_POR_PONTO);
@@ -256,9 +267,24 @@ public class BoostService extends Service {
     }
 
     private boolean aplicarGeral(int pct) {
-        // Primeiro o visualizador, depois o LoudnessEnhancer na mistura de todos os apps (sessão 0),
-        // religado quando a música muda.
+        // Primeiro o visualizador, depois o reforço na mistura de todos os apps (sessão 0).
+        // Tudo é recriado quando a música muda ou o fone é ligado/desligado.
         ligarVisualizador();
+        // Android 9+: DynamicsProcessing com compressor e limitador (o jeito que funciona no Xiaomi).
+        if (Build.VERSION.SDK_INT >= 28) {
+            soltar(geralLe);
+            geralLe = null;
+            try {
+                if (geralDp == null) geralDp = new Motor28(reforcoDb(pct));
+                else geralDp.ganho(reforcoDb(pct));
+                info = geralDp.temControle() ? textoGeral() : SEM_CONTROLE;
+                if (!temMicrofone(this)) info += " Falta permitir o microfone: sem ele o reforço pode não chegar na música.";
+                return true;
+            } catch (Throwable t) {
+                if (geralDp != null) geralDp.soltar();
+                geralDp = null;
+            }
+        }
         try {
             if (geralLe == null) geralLe = new LoudnessEnhancer(0);
             geralLe.setTargetGain(milibeis(pct));
@@ -347,6 +373,8 @@ public class BoostService extends Service {
     }
 
     private void soltarGeral() {
+        if (geralDp != null) geralDp.soltar();
+        geralDp = null;
         soltar(geralLe);
         geralLe = null;
     }
