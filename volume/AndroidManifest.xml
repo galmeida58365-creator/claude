@@ -2,13 +2,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="br.aumentarvolume.app">
 
-    <!-- Para ligar o reforço no som de todos os apps e manter ele ligado com a tela apagada. -->
+    <!-- Para ligar o reforço no som e manter ele ligado com a tela apagada. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Só para o visualizador de som na saída geral, que faz o reforço chegar na música. Nada é gravado. -->
+    <!-- Para religar sozinho quando o celular liga e pedir para não ser fechado pela economia de bateria. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Só para o diagnóstico medir o volume da música (pico e média). Nada é gravado. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- O diagnóstico diz se estes apps estão instalados (outro app de volume aberto atrapalha). -->
+    <queries>
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="volumebooster.soundspeaker.louder" />
+        <package android:name="com.volumebooster.soundbooster.loudspeaker" />
+        <package android:name="com.goodev.volume.booster" />
+    </queries>
 
     <application
         android:label="Aumentar Volume"
@@ -24,10 +35,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Aparece quando o YouTube Music (ou outro player) abre o Equalizador: ele manda a música junto. -->
+            <intent-filter>
+                <action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
         <service
             android:name=".BoostService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <receiver
+            android:name=".Inicio"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
