@@ -42,9 +42,7 @@ public class BoostService extends Service {
     /** Frase que a tela mostra dizendo o que está sendo aumentado. */
     static String info = "";
 
-    private Geral28 geralDp;
     private LoudnessEnhancer geralLe;
-    private android.media.audiofx.Equalizer geralEq;
     /** Sessões de áudio que os apps abriram (sessão -> nome do app) e o efeito em cada uma. */
     private final LinkedHashMap<Integer, String> sessoes = new LinkedHashMap<Integer, String>();
     private final HashMap<Integer, LoudnessEnhancer> porSessao = new HashMap<Integer, LoudnessEnhancer>();
@@ -81,9 +79,15 @@ public class BoostService extends Service {
         }
     };
 
-    /** 150% de volume = +3,5 dB = 352 milibéis. */
+    /**
+     * Ganho do LoudnessEnhancer em milibéis: de 0 (100%) a +67,5 dB (300%), subindo por igual.
+     * Precisa ser forte assim porque o limitador dele "come" quase todo o reforço pequeno
+     * quando a música já vem gravada alta; o som de teste, baixinho, enganava.
+     */
+    static final double GANHO_POR_PONTO = 33.75;
+
     static int milibeis(int pct) {
-        return (int) Math.round(2000 * Math.log10(pct / 100.0));
+        return (int) Math.round((pct - 100) * GANHO_POR_PONTO);
     }
 
     static int pctSalvo(Context c) {
@@ -183,52 +187,11 @@ public class BoostService extends Service {
         return true;
     }
 
-    /** le = método A, dp = método B, eq = método C (padrão). */
-    static String motor(Context c) {
-        return c.getSharedPreferences("cfg", 0).getString("motor", "eq");
-    }
-
-    static boolean motorB(Context c) {
-        return "dp".equals(motor(c));
-    }
-
     static final String SEM_CONTROLE = "Outro app de som está no controle (por exemplo, outro app de aumentar volume ou "
             + "o Dolby/Mi Sound). Desligue o outro app e toque em Desligar e Ligar reforço de novo.";
 
     private boolean aplicarGeral(int pct) {
-        float db = (float) (20 * Math.log10(pct / 100.0));
-        // Método B: DynamicsProcessing (Android 9+), com prioridade máxima.
-        if (motorB(this) && Build.VERSION.SDK_INT >= 28) {
-            if (geralLe != null || geralEq != null) soltarGeral();
-            try {
-                if (geralDp == null) geralDp = new Geral28(db);
-                else geralDp.ganho(db);
-                info = geralDp.temControle() ? textoGeral() : SEM_CONTROLE;
-                return true;
-            } catch (Throwable t) {
-                soltarGeral();
-            }
-        }
-        // Método C: equalizador com todas as faixas levantadas. É o efeito que costuma funcionar também
-        // quando a música toca pelo processador de áudio do chip (offload), onde A e B não entram.
-        if ("eq".equals(motor(this))) {
-            if (geralDp != null || geralLe != null) soltarGeral();
-            try {
-                if (geralEq == null) geralEq = new android.media.audiofx.Equalizer(Integer.MAX_VALUE, 0);
-                short[] faixa = geralEq.getBandLevelRange();
-                short nivel = (short) Math.max(faixa[0], Math.min(faixa[1], milibeis(pct)));
-                for (short b = 0; b < geralEq.getNumberOfBands(); b++) geralEq.setBandLevel(b, nivel);
-                geralEq.setEnabled(true);
-                info = geralEq.hasControl() ? textoGeral() : SEM_CONTROLE;
-                if (nivel < milibeis(pct)) info += " (o equalizador deste celular vai só até "
-                        + String.format(java.util.Locale.US, "+%.1f dB", faixa[1] / 100f).replace('.', ',') + ")";
-                return true;
-            } catch (Throwable t) {
-                soltarGeral();
-            }
-        }
-        // Método A: LoudnessEnhancer na mistura geral, o mesmo dos apps de volume comuns.
-        if (geralDp != null || geralEq != null) soltarGeral();
+        // LoudnessEnhancer na mistura de todos os apps (sessão 0), religado quando a música muda.
         try {
             if (geralLe == null) geralLe = new LoudnessEnhancer(0);
             geralLe.setTargetGain(milibeis(pct));
@@ -316,12 +279,8 @@ public class BoostService extends Service {
     }
 
     private void soltarGeral() {
-        if (geralDp != null) geralDp.soltar();
-        geralDp = null;
         soltar(geralLe);
         geralLe = null;
-        soltar(geralEq);
-        geralEq = null;
     }
 
     private void soltarSessoes() {

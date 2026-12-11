@@ -69,7 +69,7 @@ public class DialView extends View {
     }
 
     static String decibeis(int pct) {
-        return String.format(new Locale("pt", "BR"), "+%.1f dB", 20 * Math.log10(pct / 100.0));
+        return String.format(new Locale("pt", "BR"), "+%.1f dB", BoostService.milibeis(pct) / 100.0);
     }
 
     @Override

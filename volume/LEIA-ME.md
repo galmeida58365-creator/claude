@@ -9,7 +9,7 @@ App Android que deixa o som do celular mais alto que o máximo: de 100% até 300
 - **Volume do celular** na mesma tela, com o botão "Pôr no máximo" (o reforço soma por cima dele).
 - Continua ligado com a tela apagada; uma notificação mostra o volume e tem o botão **Desligar**.
 
-Por dentro, usa o `LoudnessEnhancer` do Android na mistura de áudio do sistema (sessão 0), o mesmo recurso dos apps de "volume booster". 150% = +3,5 dB, 200% = +6 dB, 300% = +9,5 dB. Ele tem um limitador embutido, mas acima de 200% o som pode chiar em alto-falantes pequenos.
+Por dentro, usa o `LoudnessEnhancer` do Android na mistura de áudio do sistema (sessão 0), religado sempre que uma música começa a tocar. O ganho vai de 0 (100%) a +67,5 dB (300%), subindo por igual: o efeito tem um limitador embutido que "come" quase todo reforço pequeno quando a música já vem gravada alta, então ele precisa ser forte para dar diferença. Acima de 200% o som fica bem comprimido e pode cansar o ouvido.
 
 ## Instalar
 
