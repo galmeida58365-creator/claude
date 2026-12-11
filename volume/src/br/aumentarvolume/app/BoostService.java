@@ -5,16 +5,29 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.audiofx.AudioEffect;
 import android.media.audiofx.LoudnessEnhancer;
 import android.os.Build;
 import android.os.IBinder;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
- * Mantém o reforço ligado no som do celular inteiro (sessão de áudio 0 = mistura de todos os apps),
- * inclusive com a tela apagada. Fica em primeiro plano, com uma notificação que tem o botão Desligar.
+ * Mantém o reforço ligado, inclusive com a tela apagada, com uma notificação que tem o botão Desligar.
+ * Dois modos:
+ * - geral: um efeito na mistura de todos os apps (sessão de áudio 0). Alguns celulares, como os Xiaomi, ignoram.
+ * - app: um efeito em cada música que um app avisa que começou a tocar (Spotify e outros players avisam).
  */
 public class BoostService extends Service {
     static final String PARAR = "br.aumentarvolume.app.PARAR";
@@ -26,8 +39,28 @@ public class BoostService extends Service {
     static Ouvinte ouvinte;
     static BoostService ativo;
     static String erro;
+    /** Frase que a tela mostra dizendo o que está sendo aumentado. */
+    static String info = "";
 
-    private LoudnessEnhancer reforco;
+    private Geral28 geralDp;
+    private LoudnessEnhancer geralLe;
+    /** Sessões de áudio que os apps abriram (sessão -> nome do app) e o efeito em cada uma. */
+    private final LinkedHashMap<Integer, String> sessoes = new LinkedHashMap<Integer, String>();
+    private final HashMap<Integer, LoudnessEnhancer> porSessao = new HashMap<Integer, LoudnessEnhancer>();
+    private int pctAtual = 100;
+
+    private final BroadcastReceiver sessaoRx = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            int s = i.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, -1);
+            if (s <= 0) return;
+            if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(i.getAction())) {
+                abrirSessao(s, nomeDoApp(i.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)));
+            } else {
+                fecharSessao(s);
+            }
+        }
+    };
 
     /** 150% de volume = +3,5 dB = 352 milibéis. */
     static int milibeis(int pct) {
@@ -36,6 +69,20 @@ public class BoostService extends Service {
 
     static int pctSalvo(Context c) {
         return c.getSharedPreferences("cfg", 0).getInt("pct", 150);
+    }
+
+    static boolean modoApp(Context c) {
+        return "app".equals(c.getSharedPreferences("cfg", 0).getString("modo", "geral"));
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        IntentFilter f = new IntentFilter();
+        f.addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
+        f.addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(sessaoRx, f, 2 /* RECEIVER_EXPORTED */);
+        else registerReceiver(sessaoRx, f);
     }
 
     static boolean ligado() {
@@ -70,7 +117,6 @@ public class BoostService extends Service {
             return START_NOT_STICKY;
         }
         ativo = this;
-        erro = null;
         salvarLigado(true);
         avisar();
         return START_STICKY;
@@ -81,32 +127,134 @@ public class BoostService extends Service {
         if (aplicar(pct)) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             nm.notify(NOTIF, notificacao(pct));
+            avisar();
         } else {
             desligar();
         }
     }
 
     private boolean aplicar(int pct) {
+        pctAtual = pct;
+        if (modoApp(this)) {
+            soltarGeral();
+            aplicarSessoes();
+            return true;
+        }
+        soltarSessoes();
+        if (aplicarGeral(pct)) return true;
+        // O celular recusou o modo geral: passa para o modo Por app em vez de desligar.
+        getSharedPreferences("cfg", 0).edit().putString("modo", "app").commit();
+        erro = "Seu celular não aceita o modo Todos os apps. Mudei para o modo Por app.";
+        aplicarSessoes();
+        return true;
+    }
+
+    private boolean aplicarGeral(int pct) {
+        float db = (float) (20 * Math.log10(pct / 100.0));
+        if (Build.VERSION.SDK_INT >= 28 && geralLe == null) {
+            try {
+                if (geralDp == null) geralDp = new Geral28(db);
+                else geralDp.ganho(db);
+                info = geralDp.temControle() ? "Modo geral ligado. Se o som não mudar, use o modo Por app."
+                        : "Outro efeito de som do celular (Dolby, Mi Sound) está no controle. Use o modo Por app.";
+                return true;
+            } catch (Throwable t) {
+                soltarGeral();
+            }
+        }
         try {
-            if (reforco == null) reforco = new LoudnessEnhancer(0);
-            reforco.setTargetGain(milibeis(pct));
-            reforco.setEnabled(true);
+            if (geralLe == null) geralLe = new LoudnessEnhancer(0);
+            geralLe.setTargetGain(milibeis(pct));
+            geralLe.setEnabled(true);
+            info = "Modo geral ligado. Se o som não mudar, use o modo Por app.";
             return true;
         } catch (Throwable t) {
-            erro = "Este celular não deixou aumentar o som dos outros apps (" + t.getClass().getSimpleName() + ").";
-            soltar();
+            soltarGeral();
             return false;
         }
     }
 
-    private void soltar() {
-        if (reforco == null) return;
+    private void aplicarSessoes() {
+        Iterator<Map.Entry<Integer, String>> it = sessoes.entrySet().iterator();
+        while (it.hasNext()) {
+            int s = it.next().getKey();
+            try {
+                LoudnessEnhancer le = porSessao.get(s);
+                if (le == null) {
+                    le = new LoudnessEnhancer(s);
+                    porSessao.put(s, le);
+                }
+                le.setTargetGain(milibeis(pctAtual));
+                le.setEnabled(true);
+            } catch (Throwable t) {
+                soltar(porSessao.remove(s));
+                it.remove();
+            }
+        }
+        if (sessoes.isEmpty()) {
+            info = "Esperando música: abra o Spotify (ou outro player) e dê pause e play.";
+        } else {
+            List<String> nomes = new ArrayList<String>();
+            for (String n : sessoes.values()) if (!nomes.contains(n)) nomes.add(n);
+            info = "Aumentando: " + android.text.TextUtils.join(", ", nomes);
+        }
+    }
+
+    boolean temSessao(int s) {
+        return sessoes.containsKey(s);
+    }
+
+    void abrirSessao(int s, String nome) {
+        sessoes.put(s, nome);
+        if (modoApp(this)) {
+            aplicarSessoes();
+            avisar();
+        }
+    }
+
+    void fecharSessao(int s) {
+        sessoes.remove(s);
+        soltar(porSessao.remove(s));
+        if (modoApp(this)) {
+            aplicarSessoes();
+            avisar();
+        }
+    }
+
+    private String nomeDoApp(String pacote) {
+        if (pacote == null) return "um app";
         try {
-            reforco.setEnabled(false);
-            reforco.release();
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pacote, 0)).toString();
+        } catch (Throwable t) {
+            return pacote;
+        }
+    }
+
+    private static void soltar(AudioEffect e) {
+        if (e == null) return;
+        try {
+            e.setEnabled(false);
+            e.release();
         } catch (Throwable ignorado) {
         }
-        reforco = null;
+    }
+
+    private void soltarGeral() {
+        if (geralDp != null) geralDp.soltar();
+        geralDp = null;
+        soltar(geralLe);
+        geralLe = null;
+    }
+
+    private void soltarSessoes() {
+        for (LoudnessEnhancer le : porSessao.values()) soltar(le);
+        porSessao.clear();
+    }
+
+    private void soltar() {
+        soltarGeral();
+        soltarSessoes();
     }
 
     void desligar() {
@@ -122,6 +270,10 @@ public class BoostService extends Service {
     @Override
     public void onDestroy() {
         soltar();
+        try {
+            unregisterReceiver(sessaoRx);
+        } catch (IllegalArgumentException ignorado) {
+        }
         if (ativo == this) ativo = null;
         avisar();
         super.onDestroy();

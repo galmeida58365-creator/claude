@@ -34,7 +34,10 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
     private AudioManager audio;
     private DialView dial;
     private Button ligar;
-    private TextView estado, aviso, volTexto;
+    private TextView estado, aviso, volTexto, info;
+    private Button teste, modoGeral, modoApp;
+    private final SomTeste somTeste = new SomTeste();
+    private int sessaoTeste;
     private SeekBar volCel;
     private final List<Button> atalhos = new ArrayList<Button>();
 
@@ -105,9 +108,46 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         pl.topMargin = dp(14);
         corpo.addView(ligar, pl);
 
+        teste = new Button(this);
+        teste.setAllCaps(false);
+        teste.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        teste.setTextColor(BRANCO);
+        teste.setBackground(fundo(0xFF2E2E2E, 0xFF4A4A4A));
+        teste.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                alternarTeste();
+            }
+        });
+        LinearLayout.LayoutParams pt = new LinearLayout.LayoutParams(-1, dp(52));
+        pt.topMargin = dp(8);
+        corpo.addView(teste, pt);
+
+        info = texto("", 15, AMARELO, false);
+        info.setPadding(0, dp(10), 0, 0);
+        corpo.addView(info);
+
         aviso = texto("Acima de 200% o som pode chiar e cansar o ouvido. Se distorcer, abaixe um pouco.", 14, 0xFFFF8FA3, false);
         aviso.setPadding(0, dp(10), 0, 0);
         corpo.addView(aviso);
+
+        corpo.addView(titulo("Modo"));
+        LinearLayout lm = new LinearLayout(this);
+        modoGeral = botaoModo("Todos os apps", "geral");
+        modoApp = botaoModo("Por app", "app");
+        LinearLayout.LayoutParams pg = new LinearLayout.LayoutParams(0, dp(52), 1);
+        pg.rightMargin = dp(4);
+        LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(0, dp(52), 1);
+        pa.leftMargin = dp(4);
+        lm.addView(modoGeral, pg);
+        lm.addView(modoApp, pa);
+        corpo.addView(lm);
+        TextView expl = texto("Todos os apps: aumenta tudo de uma vez, mas alguns celulares (como Xiaomi) ignoram. "
+                + "Por app: aumenta a música dos players que avisam quando começam a tocar, como o Spotify. "
+                + "Depois de trocar, dê pause e play na música. Use o som de teste para conferir.", 14, CINZA, false);
+        expl.setPadding(0, dp(8), 0, 0);
+        expl.setLineSpacing(0, 1.2f);
+        corpo.addView(expl);
 
         corpo.addView(titulo("Atalhos"));
         LinearLayout linha = null;
@@ -196,6 +236,8 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
 
         TextView dica = texto("Como funciona: deixe o volume do celular no máximo, ligue o reforço e escolha quanto a mais quer. "
                 + "O reforço continua com a tela apagada e pode ser desligado pela notificação. "
+                + "No Xiaomi, para o celular não desligar o reforço sozinho: Configurações > Apps > Aumentar Volume > "
+                + "ligue o Início automático e, em Economia de bateria, escolha Sem restrições. "
                 + "Ouvir alto por muito tempo, principalmente no fone, prejudica a audição.", 14, CINZA, false);
         dica.setPadding(0, dp(18), 0, 0);
         dica.setLineSpacing(0, 1.2f);
@@ -215,6 +257,45 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         t.setTextColor(cor);
         if (negrito) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
+    }
+
+    private Button botaoModo(String nome, final String modo) {
+        Button b = new Button(this);
+        b.setText(nome);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.edit().putString("modo", modo).commit();
+                if (BoostService.ligado()) BoostService.ativo.mudar(BoostService.pctSalvo(MainActivity.this));
+                atualizar();
+            }
+        });
+        return b;
+    }
+
+    private void alternarTeste() {
+        if (somTeste.tocando()) {
+            somTeste.parar();
+            if (BoostService.ligado()) BoostService.ativo.fecharSessao(sessaoTeste);
+            sessaoTeste = 0;
+        } else {
+            try {
+                sessaoTeste = somTeste.tocar();
+                if (BoostService.ligado()) BoostService.ativo.abrirSessao(sessaoTeste, "som de teste");
+            } catch (Throwable t) {
+                Toast.makeText(this, "Não consegui tocar o som de teste.", Toast.LENGTH_LONG).show();
+            }
+        }
+        atualizar();
+    }
+
+    @Override
+    protected void onDestroy() {
+        somTeste.parar();
+        super.onDestroy();
     }
 
     private TextView titulo(String s) {
@@ -274,6 +355,10 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                // Som de teste já tocando quando o reforço ligou: conecta ele também.
+                if (somTeste.tocando() && BoostService.ligado() && !BoostService.ativo.temSessao(sessaoTeste)) {
+                    BoostService.ativo.abrirSessao(sessaoTeste, "som de teste");
+                }
                 if (BoostService.erro != null) {
                     Toast.makeText(MainActivity.this, BoostService.erro, Toast.LENGTH_LONG).show();
                     BoostService.erro = null;
@@ -293,6 +378,13 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         estado.setText(on ? "Ligado: o som de todos os apps está em " + pct + "%"
                 : "Desligado: o som está normal (100%)");
         aviso.setVisibility(pct > 200 ? View.VISIBLE : View.GONE);
+        teste.setText(somTeste.tocando() ? "Parar som de teste" : "Tocar som de teste");
+        info.setText(on ? BoostService.info : "Dica: toque o som de teste e ligue e desligue o reforço para ouvir a diferença.");
+        boolean app = BoostService.modoApp(this);
+        modoGeral.setTextColor(app ? BRANCO : PRETO);
+        modoGeral.setBackground(app ? fundo(PAINEL, 0xFF333333) : fundo(AMARELO, 0));
+        modoApp.setTextColor(app ? PRETO : BRANCO);
+        modoApp.setBackground(app ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
         for (Button at : atalhos) {
             boolean sel = ((Integer) at.getTag()) == pct;
             at.setTextColor(sel ? PRETO : BRANCO);

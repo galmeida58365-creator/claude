@@ -4,6 +4,8 @@ App Android que deixa o som do celular mais alto que o máximo: de 100% até 300
 
 - **Botão giratório** grande: arraste em volta para escolher de 100% a 300% (de 5 em 5).
 - **Atalhos**: 110%, 120%, 130%, 150%, 175%, 200%, 250% e 300%.
+- **Dois modos**: *Todos os apps* (um reforço só, na mistura de som do celular) e *Por app* (um reforço em cada música que o player avisa que começou, como o Spotify). Alguns celulares, como os Xiaomi, ignoram o primeiro; aí use o segundo.
+- **Som de teste** para ouvir na hora se o reforço está funcionando.
 - **Volume do celular** na mesma tela, com o botão "Pôr no máximo" (o reforço soma por cima dele).
 - Continua ligado com a tela apagada; uma notificação mostra o volume e tem o botão **Desligar**.
 
