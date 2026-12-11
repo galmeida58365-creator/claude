@@ -182,24 +182,34 @@ public class BoostService extends Service {
         return true;
     }
 
+    static boolean motorB(Context c) {
+        return "dp".equals(c.getSharedPreferences("cfg", 0).getString("motor", "le"));
+    }
+
+    static final String SEM_CONTROLE = "Outro app de som está no controle (por exemplo, outro app de aumentar volume ou "
+            + "o Dolby/Mi Sound). Desligue o outro app e toque em Desligar e Ligar reforço de novo.";
+
     private boolean aplicarGeral(int pct) {
         float db = (float) (20 * Math.log10(pct / 100.0));
-        if (Build.VERSION.SDK_INT >= 28 && geralLe == null) {
+        // Método B: DynamicsProcessing (Android 9+), com prioridade máxima.
+        if (motorB(this) && Build.VERSION.SDK_INT >= 28) {
+            if (geralLe != null) soltarGeral();
             try {
                 if (geralDp == null) geralDp = new Geral28(db);
                 else geralDp.ganho(db);
-                info = geralDp.temControle() ? textoGeral()
-                        : "Outro efeito de som do celular (Dolby, Mi Sound) está no controle. Use o modo Por app.";
+                info = geralDp.temControle() ? textoGeral() : SEM_CONTROLE;
                 return true;
             } catch (Throwable t) {
                 soltarGeral();
             }
         }
+        // Método A: LoudnessEnhancer na mistura geral, o mesmo dos apps de volume comuns.
+        if (geralDp != null) soltarGeral();
         try {
             if (geralLe == null) geralLe = new LoudnessEnhancer(0);
             geralLe.setTargetGain(milibeis(pct));
             geralLe.setEnabled(true);
-            info = textoGeral();
+            info = geralLe.hasControl() ? textoGeral() : SEM_CONTROLE;
             return true;
         } catch (Throwable t) {
             soltarGeral();

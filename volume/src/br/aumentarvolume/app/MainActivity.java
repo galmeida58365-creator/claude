@@ -35,7 +35,8 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
     private DialView dial;
     private Button ligar;
     private TextView estado, aviso, volTexto, info;
-    private Button teste, modoGeral, modoApp;
+    private Button teste, modoGeral, modoApp, motorA, motorB;
+    private LinearLayout linhaMotor;
     private final SomTeste somTeste = new SomTeste();
     private int sessaoTeste;
     private SeekBar volCel;
@@ -133,8 +134,8 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
 
         corpo.addView(titulo("Modo"));
         LinearLayout lm = new LinearLayout(this);
-        modoGeral = botaoModo("Todos os apps", "geral");
-        modoApp = botaoModo("Por app", "app");
+        modoGeral = botaoOpcao("Todos os apps", "modo", "geral");
+        modoApp = botaoOpcao("Por app", "modo", "app");
         LinearLayout.LayoutParams pg = new LinearLayout.LayoutParams(0, dp(52), 1);
         pg.rightMargin = dp(4);
         LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(0, dp(52), 1);
@@ -142,9 +143,21 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         lm.addView(modoGeral, pg);
         lm.addView(modoApp, pa);
         corpo.addView(lm);
+        linhaMotor = new LinearLayout(this);
+        motorA = botaoOpcao("Método A", "motor", "le");
+        motorB = botaoOpcao("Método B", "motor", "dp");
+        LinearLayout.LayoutParams pma = new LinearLayout.LayoutParams(0, dp(48), 1);
+        pma.setMargins(0, dp(8), dp(4), 0);
+        LinearLayout.LayoutParams pmb = new LinearLayout.LayoutParams(0, dp(48), 1);
+        pmb.setMargins(dp(4), dp(8), 0, 0);
+        linhaMotor.addView(motorA, pma);
+        linhaMotor.addView(motorB, pmb);
+        corpo.addView(linhaMotor);
         TextView expl = texto("Todos os apps: aumenta tudo, inclusive YouTube e YouTube Music. Ele se reconecta sozinho "
                 + "quando uma música começa; se não aumentar, dê pause e play. "
-                + "Por app: só para players que avisam quando tocam, como o Spotify. Use se o outro modo não funcionar.", 14, CINZA, false);
+                + "Se um método não aumentar, teste o outro. "
+                + "Por app: só para players que avisam quando tocam, como o Spotify. "
+                + "Importante: deixe desligado qualquer outro app de volume ou equalizador, senão eles disputam o controle do som.", 14, CINZA, false);
         expl.setPadding(0, dp(8), 0, 0);
         expl.setLineSpacing(0, 1.2f);
         corpo.addView(expl);
@@ -259,7 +272,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         return t;
     }
 
-    private Button botaoModo(String nome, final String modo) {
+    private Button botaoOpcao(String nome, final String chave, final String valor) {
         Button b = new Button(this);
         b.setText(nome);
         b.setAllCaps(false);
@@ -268,7 +281,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         b.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                prefs.edit().putString("modo", modo).commit();
+                prefs.edit().putString(chave, valor).commit();
                 if (BoostService.ligado()) BoostService.ativo.mudar(BoostService.pctSalvo(MainActivity.this));
                 atualizar();
             }
@@ -385,6 +398,12 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         modoGeral.setBackground(app ? fundo(PAINEL, 0xFF333333) : fundo(AMARELO, 0));
         modoApp.setTextColor(app ? PRETO : BRANCO);
         modoApp.setBackground(app ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
+        linhaMotor.setVisibility(app || Build.VERSION.SDK_INT < 28 ? View.GONE : View.VISIBLE);
+        boolean b = BoostService.motorB(this);
+        motorA.setTextColor(b ? BRANCO : PRETO);
+        motorA.setBackground(b ? fundo(PAINEL, 0xFF333333) : fundo(AMARELO, 0));
+        motorB.setTextColor(b ? PRETO : BRANCO);
+        motorB.setBackground(b ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
         for (Button at : atalhos) {
             boolean sel = ((Integer) at.getTag()) == pct;
             at.setTextColor(sel ? PRETO : BRANCO);
