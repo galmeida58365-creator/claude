@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.LoudnessEnhancer;
+import android.media.audiofx.Visualizer;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -43,6 +44,12 @@ public class BoostService extends Service {
     static String info = "";
 
     private LoudnessEnhancer geralLe;
+    /**
+     * Visualizador ligado na saída geral, como o EZ Booster faz. Ele não mostra nada: só de existir,
+     * faz o Android passar a música pelo caminho onde o reforço age. Precisa da permissão de microfone
+     * (é o nome que o Android dá para "ouvir o som que está tocando"); nada é gravado.
+     */
+    private Visualizer visual;
     /** Sessões de áudio que os apps abriram (sessão -> nome do app) e o efeito em cada uma. */
     private final LinkedHashMap<Integer, String> sessoes = new LinkedHashMap<Integer, String>();
     private final HashMap<Integer, LoudnessEnhancer> porSessao = new HashMap<Integer, LoudnessEnhancer>();
@@ -101,6 +108,26 @@ public class BoostService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // Fone ligado ou desligado: religa o reforço na nova saída de som.
+        if (Build.VERSION.SDK_INT >= 23) {
+            try {
+                ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).registerAudioDeviceCallback(
+                        new android.media.AudioDeviceCallback() {
+                            @Override
+                            public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) {
+                                espera.removeCallbacks(religar);
+                                espera.postDelayed(religar, 700);
+                            }
+
+                            @Override
+                            public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) {
+                                espera.removeCallbacks(religar);
+                                espera.postDelayed(religar, 700);
+                            }
+                        }, espera);
+            } catch (Throwable ignorado) {
+            }
+        }
         if (Build.VERSION.SDK_INT >= 26) {
             try {
                 musica = new Musica26((android.media.AudioManager) getSystemService(AUDIO_SERVICE), new Musica26.Aviso() {
@@ -175,6 +202,7 @@ public class BoostService extends Service {
         pctAtual = pct;
         if (modoApp(this)) {
             soltarGeral();
+            soltarVisualizador();
             aplicarSessoes();
             return true;
         }
@@ -190,13 +218,53 @@ public class BoostService extends Service {
     static final String SEM_CONTROLE = "Outro app de som está no controle (por exemplo, outro app de aumentar volume ou "
             + "o Dolby/Mi Sound). Desligue o outro app e toque em Desligar e Ligar reforço de novo.";
 
+    static boolean temMicrofone(Context c) {
+        return Build.VERSION.SDK_INT < 23 || c.checkSelfPermission("android.permission.RECORD_AUDIO") == 0;
+    }
+
+    private void ligarVisualizador() {
+        if (visual != null || !temMicrofone(this)) return;
+        try {
+            Visualizer v = new Visualizer(0);
+            v.setEnabled(false);
+            v.setCaptureSize(Visualizer.getCaptureSizeRange()[1]);
+            v.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
+                @Override
+                public void onWaveFormDataCapture(Visualizer vis, byte[] dados, int taxa) {
+                }
+
+                @Override
+                public void onFftDataCapture(Visualizer vis, byte[] dados, int taxa) {
+                }
+            }, Visualizer.getMaxCaptureRate() / 2, false, true);
+            if (Build.VERSION.SDK_INT >= 19) v.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED);
+            v.setEnabled(true);
+            visual = v;
+        } catch (Throwable t) {
+            visual = null;
+        }
+    }
+
+    private void soltarVisualizador() {
+        if (visual == null) return;
+        try {
+            visual.setEnabled(false);
+            visual.release();
+        } catch (Throwable ignorado) {
+        }
+        visual = null;
+    }
+
     private boolean aplicarGeral(int pct) {
-        // LoudnessEnhancer na mistura de todos os apps (sessão 0), religado quando a música muda.
+        // Primeiro o visualizador, depois o LoudnessEnhancer na mistura de todos os apps (sessão 0),
+        // religado quando a música muda.
+        ligarVisualizador();
         try {
             if (geralLe == null) geralLe = new LoudnessEnhancer(0);
             geralLe.setTargetGain(milibeis(pct));
             geralLe.setEnabled(true);
             info = geralLe.hasControl() ? textoGeral() : SEM_CONTROLE;
+            if (!temMicrofone(this)) info += " Falta permitir o microfone: sem ele o reforço pode não chegar na música.";
             return true;
         } catch (Throwable t) {
             soltarGeral();
@@ -289,6 +357,7 @@ public class BoostService extends Service {
     }
 
     private void soltar() {
+        soltarVisualizador();
         soltarGeral();
         soltarSessoes();
     }

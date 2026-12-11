@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSAO_CODIGO=6
-VERSAO_NOME=1.5
+VERSAO_CODIGO=7
+VERSAO_NOME=1.6
 SENHA=aumentarvolume   # senha da chave de assinatura em aumentar-volume.p12
 
 FER=../android/.ferramentas

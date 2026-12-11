@@ -101,7 +101,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
             @Override
             public void onClick(View v) {
                 if (BoostService.ligado()) BoostService.ativo.desligar();
-                else ligarReforco();
+                else pedirMicrofoneELigar();
             }
         });
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, dp(60));
@@ -317,6 +317,25 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         prefs.edit().putInt("pct", pct).apply();
         if (BoostService.ligado()) BoostService.ativo.mudar(pct);
         atualizar();
+    }
+
+    /** Antes de ligar, pede o microfone (o visualizador precisa dele); ligando ou não, segue. */
+    private void pedirMicrofoneELigar() {
+        if (!BoostService.temMicrofone(this)) {
+            Toast.makeText(this, "Permita o microfone: o app não grava nada, só precisa disso para o reforço chegar na música.",
+                    Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 2);
+            return;
+        }
+        ligarReforco();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int pedido, String[] perms, int[] resultados) {
+        super.onRequestPermissionsResult(pedido, perms, resultados);
+        if (pedido != 2) return;
+        if (BoostService.ligado()) BoostService.ativo.mudar(BoostService.pctSalvo(this));
+        else ligarReforco();
     }
 
     private void ligarReforco() {
