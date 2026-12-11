@@ -35,7 +35,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
     private DialView dial;
     private Button ligar;
     private TextView estado, aviso, volTexto, info;
-    private Button teste, modoGeral, modoApp, motorA, motorB;
+    private Button teste, modoGeral, modoApp, motorA, motorB, motorC;
     private LinearLayout linhaMotor;
     private final SomTeste somTeste = new SomTeste();
     private int sessaoTeste;
@@ -146,16 +146,19 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         linhaMotor = new LinearLayout(this);
         motorA = botaoOpcao("Método A", "motor", "le");
         motorB = botaoOpcao("Método B", "motor", "dp");
-        LinearLayout.LayoutParams pma = new LinearLayout.LayoutParams(0, dp(48), 1);
-        pma.setMargins(0, dp(8), dp(4), 0);
-        LinearLayout.LayoutParams pmb = new LinearLayout.LayoutParams(0, dp(48), 1);
-        pmb.setMargins(dp(4), dp(8), 0, 0);
-        linhaMotor.addView(motorA, pma);
-        linhaMotor.addView(motorB, pmb);
+        motorC = botaoOpcao("Método C", "motor", "eq");
+        Button[] metodos = {motorC, motorA, motorB};
+        for (int i = 0; i < metodos.length; i++) {
+            metodos[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            metodos[i].setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams pmx = new LinearLayout.LayoutParams(0, dp(48), 1);
+            pmx.setMargins(i == 0 ? 0 : dp(4), dp(8), i == metodos.length - 1 ? 0 : dp(4), 0);
+            linhaMotor.addView(metodos[i], pmx);
+        }
         corpo.addView(linhaMotor);
         TextView expl = texto("Todos os apps: aumenta tudo, inclusive YouTube e YouTube Music. Ele se reconecta sozinho "
                 + "quando uma música começa; se não aumentar, dê pause e play. "
-                + "Se um método não aumentar, teste o outro. "
+                + "Comece pelo Método C; se não aumentar, teste o A e o B. "
                 + "Por app: só para players que avisam quando tocam, como o Spotify. "
                 + "Importante: deixe desligado qualquer outro app de volume ou equalizador, senão eles disputam o controle do som.", 14, CINZA, false);
         expl.setPadding(0, dp(8), 0, 0);
@@ -398,12 +401,16 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         modoGeral.setBackground(app ? fundo(PAINEL, 0xFF333333) : fundo(AMARELO, 0));
         modoApp.setTextColor(app ? PRETO : BRANCO);
         modoApp.setBackground(app ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
-        linhaMotor.setVisibility(app || Build.VERSION.SDK_INT < 28 ? View.GONE : View.VISIBLE);
-        boolean b = BoostService.motorB(this);
-        motorA.setTextColor(b ? BRANCO : PRETO);
-        motorA.setBackground(b ? fundo(PAINEL, 0xFF333333) : fundo(AMARELO, 0));
-        motorB.setTextColor(b ? PRETO : BRANCO);
-        motorB.setBackground(b ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
+        linhaMotor.setVisibility(app ? View.GONE : View.VISIBLE);
+        motorB.setVisibility(Build.VERSION.SDK_INT >= 28 ? View.VISIBLE : View.GONE);
+        String m = BoostService.motor(this);
+        Button[] bs = {motorA, motorB, motorC};
+        String[] vs = {"le", "dp", "eq"};
+        for (int i = 0; i < bs.length; i++) {
+            boolean sel = vs[i].equals(m);
+            bs[i].setTextColor(sel ? PRETO : BRANCO);
+            bs[i].setBackground(sel ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
+        }
         for (Button at : atalhos) {
             boolean sel = ((Integer) at.getTag()) == pct;
             at.setTextColor(sel ? PRETO : BRANCO);
