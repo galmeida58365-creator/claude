@@ -48,6 +48,24 @@ public class BoostService extends Service {
     private final LinkedHashMap<Integer, String> sessoes = new LinkedHashMap<Integer, String>();
     private final HashMap<Integer, LoudnessEnhancer> porSessao = new HashMap<Integer, LoudnessEnhancer>();
     private int pctAtual = 100;
+    private int midiaTocando;
+    private Musica26 musica;
+    private final android.os.Handler espera = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** Uma música começou ou mudou: religa o reforço para ele ir para a saída de som que ela está usando. */
+    private final Runnable religar = new Runnable() {
+        @Override
+        public void run() {
+            if (ativo != BoostService.this) return;
+            if (modoApp(BoostService.this)) {
+                aplicarSessoes();
+            } else {
+                soltarGeral();
+                aplicarGeral(pctAtual);
+            }
+            avisar();
+        }
+    };
 
     private final BroadcastReceiver sessaoRx = new BroadcastReceiver() {
         @Override
@@ -78,6 +96,21 @@ public class BoostService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                musica = new Musica26((android.media.AudioManager) getSystemService(AUDIO_SERVICE), new Musica26.Aviso() {
+                    @Override
+                    public void tocadoresMudaram(int midia) {
+                        midiaTocando = midia;
+                        espera.removeCallbacks(religar);
+                        if (midia > 0) espera.postDelayed(religar, 700);
+                    }
+                });
+                midiaTocando = musica.midiaAgora();
+            } catch (Throwable ignorado) {
+                musica = null;
+            }
+        }
         IntentFilter f = new IntentFilter();
         f.addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
         f.addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
@@ -155,7 +188,7 @@ public class BoostService extends Service {
             try {
                 if (geralDp == null) geralDp = new Geral28(db);
                 else geralDp.ganho(db);
-                info = geralDp.temControle() ? "Modo geral ligado. Se o som não mudar, use o modo Por app."
+                info = geralDp.temControle() ? textoGeral()
                         : "Outro efeito de som do celular (Dolby, Mi Sound) está no controle. Use o modo Por app.";
                 return true;
             } catch (Throwable t) {
@@ -166,7 +199,7 @@ public class BoostService extends Service {
             if (geralLe == null) geralLe = new LoudnessEnhancer(0);
             geralLe.setTargetGain(milibeis(pct));
             geralLe.setEnabled(true);
-            info = "Modo geral ligado. Se o som não mudar, use o modo Por app.";
+            info = textoGeral();
             return true;
         } catch (Throwable t) {
             soltarGeral();
@@ -192,7 +225,9 @@ public class BoostService extends Service {
             }
         }
         if (sessoes.isEmpty()) {
-            info = "Esperando música: abra o Spotify (ou outro player) e dê pause e play.";
+            info = midiaTocando > 0
+                    ? "Tem música tocando, mas o app dela não avisou (o YouTube Music não avisa). Use o modo Todos os apps."
+                    : "Esperando música: abra o Spotify (ou outro player) e dê pause e play.";
         } else {
             List<String> nomes = new ArrayList<String>();
             for (String n : sessoes.values()) if (!nomes.contains(n)) nomes.add(n);
@@ -219,6 +254,12 @@ public class BoostService extends Service {
             aplicarSessoes();
             avisar();
         }
+    }
+
+    private String textoGeral() {
+        return midiaTocando > 0
+                ? "Todos os apps: ligado na música que está tocando agora."
+                : "Todos os apps: ligado. Quando a música começar, ele se conecta a ela sozinho.";
     }
 
     private String nomeDoApp(String pacote) {
@@ -269,6 +310,8 @@ public class BoostService extends Service {
 
     @Override
     public void onDestroy() {
+        espera.removeCallbacks(religar);
+        if (musica != null) musica.parar();
         soltar();
         try {
             unregisterReceiver(sessaoRx);

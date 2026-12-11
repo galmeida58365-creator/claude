@@ -142,9 +142,9 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         lm.addView(modoGeral, pg);
         lm.addView(modoApp, pa);
         corpo.addView(lm);
-        TextView expl = texto("Todos os apps: aumenta tudo de uma vez, mas alguns celulares (como Xiaomi) ignoram. "
-                + "Por app: aumenta a música dos players que avisam quando começam a tocar, como o Spotify. "
-                + "Depois de trocar, dê pause e play na música. Use o som de teste para conferir.", 14, CINZA, false);
+        TextView expl = texto("Todos os apps: aumenta tudo, inclusive YouTube e YouTube Music. Ele se reconecta sozinho "
+                + "quando uma música começa; se não aumentar, dê pause e play. "
+                + "Por app: só para players que avisam quando tocam, como o Spotify. Use se o outro modo não funcionar.", 14, CINZA, false);
         expl.setPadding(0, dp(8), 0, 0);
         expl.setLineSpacing(0, 1.2f);
         corpo.addView(expl);
