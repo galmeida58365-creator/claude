@@ -43,6 +43,9 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
     private DialView dial;
     private Button ligar, teste, modoAuto, modoGeral, diag;
     private TextView estado, aviso, volTexto, info, diagTexto;
+    private BarrasView barras;
+    private LinearLayout ajuda;
+    private Button ajudaBotao;
     private final SomTeste somTeste = new SomTeste();
     private int sessaoTeste;
     private SeekBar volCel;
@@ -68,7 +71,8 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
 
         ScrollView rolagem = new ScrollView(this);
-        rolagem.setBackgroundColor(FUNDO);
+        rolagem.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF1C1414, FUNDO, 0xFF0A0A0A}));
         LinearLayout tudo = new LinearLayout(this);
         tudo.setOrientation(LinearLayout.VERTICAL);
         rolagem.addView(tudo);
@@ -76,10 +80,11 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         // Faixa vermelha do topo
         LinearLayout topo = new LinearLayout(this);
         topo.setOrientation(LinearLayout.VERTICAL);
-        topo.setBackgroundColor(VERMELHO);
+        topo.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{VERMELHO, 0xFFB0151C}));
         topo.setPadding(dp(20), dp(18), dp(20), dp(20));
         topo.addView(texto("Aumentar volume", 30, BRANCO, true));
-        TextView sub = texto("Deixa o som do celular mais alto que o máximo: YouTube Music, Spotify, vídeos e o resto.", 15, 0xFFFFE9E6, false);
+        TextView sub = texto("Mais alto que o máximo do celular.", 15, 0xFFFFE9E6, false);
         sub.setPadding(0, dp(4), 0, 0);
         topo.addView(sub);
         tudo.addView(topo);
@@ -97,6 +102,16 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
             }
         };
         corpo.addView(dial, new LinearLayout.LayoutParams(-1, -2));
+
+        barras = new BarrasView(this);
+        LinearLayout.LayoutParams pb = new LinearLayout.LayoutParams(-1, -2);
+        pb.setMargins(dp(8), dp(4), dp(8), dp(10));
+        corpo.addView(barras, pb);
+
+        // Tudo que é explicação ou ajuste fino fica escondido no botão Ajuda, lá embaixo.
+        ajuda = new LinearLayout(this);
+        ajuda.setOrientation(LinearLayout.VERTICAL);
+        ajuda.setVisibility(View.GONE);
 
         estado = texto("", 15, CINZA, false);
         estado.setGravity(Gravity.CENTER);
@@ -126,8 +141,8 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
             }
         });
         LinearLayout.LayoutParams pt = new LinearLayout.LayoutParams(-1, dp(52));
-        pt.topMargin = dp(8);
-        corpo.addView(teste, pt);
+        pt.topMargin = dp(4);
+        ajuda.addView(teste, pt);
 
         info = texto("", 15, AMARELO, false);
         info.setPadding(0, dp(10), 0, 0);
@@ -139,7 +154,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         corpo.addView(aviso);
 
         // Passo a passo para o YouTube Music: é o que faz o reforço ir direto na música.
-        corpo.addView(titulo("Passo a passo (YouTube Music)"));
+        ajuda.addView(titulo("Passo a passo (YouTube Music)"));
         TextView passos = texto("1. Feche o EZ Booster: Configurações > Apps > EZ Booster > Forçar parada. "
                 + "Dois apps de volume ao mesmo tempo brigam pelo som (faça o mesmo com outros apps de volume).\n\n"
                 + "2. Feche o YouTube Music do mesmo jeito: Configurações > Apps > YouTube Music > Forçar parada. "
@@ -153,9 +168,9 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         passos.setLineSpacing(0, 1.15f);
         passos.setPadding(dp(16), dp(14), dp(16), dp(14));
         passos.setBackground(fundo(PAINEL, 0));
-        corpo.addView(passos);
+        ajuda.addView(passos);
 
-        corpo.addView(titulo("Onde o reforço fica"));
+        ajuda.addView(titulo("Onde o reforço fica"));
         LinearLayout lm = new LinearLayout(this);
         modoAuto = botaoOpcao("Automático", "auto");
         modoGeral = botaoOpcao("Mistura geral", "geral");
@@ -165,13 +180,13 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         pa.leftMargin = dp(4);
         lm.addView(modoAuto, pg);
         lm.addView(modoGeral, pa);
-        corpo.addView(lm);
+        ajuda.addView(lm);
         TextView expl = texto("Automático (o melhor): quando o app de música avisa o Android que abriu a música, "
                 + "o reforço vai direto nela, do jeito que o EZ Booster faz. Enquanto nenhum app avisou, ele fica na mistura geral. "
                 + "Mistura geral: sempre na mistura de todos os apps juntos.", 14, CINZA, false);
         expl.setPadding(0, dp(8), 0, 0);
         expl.setLineSpacing(0, 1.2f);
-        corpo.addView(expl);
+        ajuda.addView(expl);
 
         corpo.addView(titulo("Atalhos"));
         LinearLayout linha = null;
@@ -204,7 +219,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         LinearLayout painel = new LinearLayout(this);
         painel.setOrientation(LinearLayout.VERTICAL);
         painel.setPadding(dp(16), dp(12), dp(16), dp(14));
-        painel.setBackground(fundo(PAINEL, 0));
+        painel.setBackground(fundo(PAINEL, 0xFF2A2A2A));
         corpo.addView(painel);
 
         LinearLayout lv = new LinearLayout(this);
@@ -254,7 +269,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         painel.addView(maximo, pm);
 
         // Para o reforço já estar rodando quando o YouTube Music abrir (e não perder o aviso dele).
-        corpo.addView(titulo("Deixar sempre ligado"));
+        ajuda.addView(titulo("Deixar sempre ligado"));
         Button bateria = botaoCinza("Liberar bateria");
         bateria.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -262,7 +277,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
                 pedirBateria();
             }
         });
-        corpo.addView(bateria, new LinearLayout.LayoutParams(-1, dp(52)));
+        ajuda.addView(bateria, new LinearLayout.LayoutParams(-1, dp(52)));
         if (ehXiaomi()) {
             Button auto = botaoCinza("Início automático (Xiaomi)");
             auto.setOnClickListener(new View.OnClickListener() {
@@ -273,7 +288,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
             });
             LinearLayout.LayoutParams pi = new LinearLayout.LayoutParams(-1, dp(52));
             pi.topMargin = dp(8);
-            corpo.addView(auto, pi);
+            ajuda.addView(auto, pi);
         }
         TextView sempre = texto("Com isso o celular não fecha o reforço sozinho, e ele volta a ligar quando o celular reinicia. "
                 + (ehXiaomi() ? "No Xiaomi, ligue o Início automático do Aumentar Volume e trave o app na tela de recentes: "
@@ -281,14 +296,14 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
                 + "O reforço continua com a tela apagada e pode ser desligado pela notificação.", 14, CINZA, false);
         sempre.setPadding(0, dp(8), 0, 0);
         sempre.setLineSpacing(0, 1.2f);
-        corpo.addView(sempre);
+        ajuda.addView(sempre);
 
-        corpo.addView(titulo("Se não funcionar"));
+        ajuda.addView(titulo("Se não funcionar"));
         TextView dd = texto("Deixe a música tocando, com o reforço ligado, e toque no botão abaixo. O app mede o som por "
                 + "2 segundos e copia um texto. Cole esse texto na conversa com o Claude: ele mostra o que está acontecendo "
                 + "no seu celular. O texto só tem informações do som e do celular.", 14, CINZA, false);
         dd.setLineSpacing(0, 1.2f);
-        corpo.addView(dd);
+        ajuda.addView(dd);
         diag = botaoCinza("Copiar diagnóstico");
         diag.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -298,7 +313,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         });
         LinearLayout.LayoutParams pd = new LinearLayout.LayoutParams(-1, dp(52));
         pd.topMargin = dp(8);
-        corpo.addView(diag, pd);
+        ajuda.addView(diag, pd);
         diagTexto = texto("", 12, CINZA, false);
         diagTexto.setTypeface(Typeface.MONOSPACE);
         diagTexto.setTextIsSelectable(true);
@@ -307,13 +322,27 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         diagTexto.setVisibility(View.GONE);
         LinearLayout.LayoutParams pdt = new LinearLayout.LayoutParams(-1, -2);
         pdt.topMargin = dp(8);
-        corpo.addView(diagTexto, pdt);
+        ajuda.addView(diagTexto, pdt);
 
         TextView dica = texto("Dica: deixe o volume do celular no máximo e use o reforço por cima. "
                 + "Ouvir alto por muito tempo, principalmente no fone, prejudica a audição.", 14, CINZA, false);
         dica.setPadding(0, dp(18), 0, 0);
         dica.setLineSpacing(0, 1.2f);
-        corpo.addView(dica);
+        ajuda.addView(dica);
+
+        ajudaBotao = botaoCinza("");
+        ajudaBotao.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ajuda.setVisibility(ajuda.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                mostrarBotaoAjuda();
+            }
+        });
+        LinearLayout.LayoutParams pj = new LinearLayout.LayoutParams(-1, dp(52));
+        pj.topMargin = dp(24);
+        corpo.addView(ajudaBotao, pj);
+        corpo.addView(ajuda);
+        mostrarBotaoAjuda();
 
         setContentView(rolagem);
 
@@ -356,6 +385,10 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         Toast.makeText(this, "Pronto: reforço ligado direto no " + nome + ".", Toast.LENGTH_LONG).show();
     }
 
+    private void mostrarBotaoAjuda() {
+        ajudaBotao.setText(ajuda.getVisibility() == View.VISIBLE ? "Fechar ajuda  \u25B4" : "Ajuda e ajustes  \u25BE");
+    }
+
     private TextView texto(String s, float sp, int cor, boolean negrito) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -371,7 +404,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         b.setTextColor(BRANCO);
-        b.setBackground(fundo(0xFF2E2E2E, 0xFF4A4A4A));
+        b.setBackground(fundo(0xFF222222, 0xFF3A3A3A));
         return b;
     }
 
@@ -425,10 +458,18 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         return t;
     }
 
+    /** Fundo amarelo puxando para o laranja, para o que está escolhido ou é o botão principal. */
+    private GradientDrawable aceso() {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{AMARELO, DialView.LARANJA});
+        g.setCornerRadius(dp(16));
+        return g;
+    }
+
     private GradientDrawable fundo(int cor, int contorno) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(cor);
-        g.setCornerRadius(dp(14));
+        g.setCornerRadius(dp(16));
         if (contorno != 0) g.setStroke(dp(1), contorno);
         return g;
     }
@@ -533,6 +574,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
     protected void onResume() {
         super.onResume();
         BoostService.ouvinte = this;
+        barras.pausar(false);
         // Estava ligado e o Android fechou o serviço (ou o celular reiniciou): liga de novo.
         if (prefs.getBoolean("ligado", false) && !BoostService.ligado()) {
             iniciarServico(new Intent(this, BoostService.class).putExtra(BoostService.EXTRA_ORIGEM, "app aberto"));
@@ -547,6 +589,7 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
     protected void onPause() {
         super.onPause();
         if (BoostService.ouvinte == this) BoostService.ouvinte = null;
+        barras.pausar(true);
         try {
             unregisterReceiver(volumeMudou);
         } catch (IllegalArgumentException ignorado) {
@@ -577,21 +620,22 @@ public class MainActivity extends Activity implements BoostService.Ouvinte {
         dial.definir(pct, on);
         ligar.setText(on ? "Desligar reforço" : "Ligar reforço");
         ligar.setTextColor(on ? BRANCO : PRETO);
-        ligar.setBackground(on ? fundo(0xFF2E2E2E, 0xFF4A4A4A) : fundo(AMARELO, 0));
+        ligar.setBackground(on ? fundo(0xFF1C1C1C, VERMELHO) : aceso());
         estado.setText(on ? "Ligado: o som está em " + pct + "%" : "Desligado: o som está normal (100%)");
         aviso.setVisibility(pct > 200 ? View.VISIBLE : View.GONE);
         teste.setText(somTeste.tocando() ? "Parar som de teste" : "Tocar som de teste");
-        info.setText(on ? BoostService.info : "Dica: toque o som de teste e ligue e desligue o reforço para ouvir a diferença.");
+        info.setText(on ? BoostService.info : "Toque em Ligar reforço e gire o botão para aumentar.");
         boolean geral = BoostService.modoGeral(this);
         modoAuto.setTextColor(geral ? BRANCO : PRETO);
-        modoAuto.setBackground(geral ? fundo(PAINEL, 0xFF333333) : fundo(AMARELO, 0));
+        modoAuto.setBackground(geral ? fundo(PAINEL, 0xFF333333) : aceso());
         modoGeral.setTextColor(geral ? PRETO : BRANCO);
-        modoGeral.setBackground(geral ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
+        modoGeral.setBackground(geral ? aceso() : fundo(PAINEL, 0xFF333333));
         for (Button at : atalhos) {
             boolean sel = ((Integer) at.getTag()) == pct;
             at.setTextColor(sel ? PRETO : BRANCO);
-            at.setBackground(sel ? fundo(AMARELO, 0) : fundo(PAINEL, 0xFF333333));
+            at.setBackground(sel ? aceso() : fundo(PAINEL, 0xFF333333));
         }
+        barras.definir(on && BoostService.ativo.tocandoAgora(), pct);
         mostrarVolumeCelular();
     }
 

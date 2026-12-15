@@ -2,7 +2,9 @@
 
 App Android que deixa o som do celular mais alto que o máximo: de 100% até 300%, no YouTube Music, Spotify, vídeos e nos outros apps.
 
-- **Botão giratório** grande: arraste em volta para escolher de 100% a 300% (de 5 em 5).
+- **Botão giratório** de amplificador: arraste em volta para escolher de 100% a 300% (de 5 em 5). O arco vai do amarelo ao vermelho e brilha mais quanto mais alto, com luzinhas que acendem até o valor.
+- **Barrinhas de som** animadas embaixo do botão enquanto o reforço está ligado e algo toca (é uma animação, não lê a música).
+- **Ajuda e ajustes**: passo a passo, modo, som de teste, bateria e diagnóstico ficam escondidos num botão, para a tela principal ficar limpa.
 - **Atalhos**: 110%, 120%, 130%, 150%, 175%, 200%, 250% e 300%.
 - **Automático** (o padrão): quando um player avisa o Android que abriu uma música (a "sessão de áudio"), o reforço vai direto nela. Enquanto nenhum avisou, fica na mistura geral do celular. Há também o modo **Mistura geral**, que fica sempre nela.
 - **Equalizador do YouTube Music**: em Configurações > Reprodução e restrições > Equalizador, escolha Aumentar Volume. O YouTube Music manda junto o número da música e o reforço vai direto nela.

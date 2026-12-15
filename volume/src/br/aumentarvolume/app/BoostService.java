@@ -140,6 +140,11 @@ public class BoostService extends Service {
         return ativo != null;
     }
 
+    /** Se tem algum som tocando agora (para as barrinhas da tela pularem). */
+    boolean tocandoAgora() {
+        return tocando;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
