@@ -1,4 +1,4 @@
-package br.baixartiktok.app;
+package br.baixarinstagram.app;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -8,112 +8,71 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * O que muda de um site para o outro (TikTok e Instagram): reconhecer o link, a "chave"
- * que evita baixar o mesmo vídeo duas vezes, a pasta na galeria, o nome do arquivo e o
- * script que acha o vídeo na página. Só Java puro, para dar para testar fora do Android.
- * As regras dos links são as mesmas do programa do computador (baixar_tiktok.py).
+ * Regras do Instagram: reconhecer o link, a "chave" que evita baixar o mesmo vídeo duas
+ * vezes, o nome do arquivo e o plano C (os .mp4 que a página baixa). Só Java puro, para dar
+ * para testar fora do Android. Os links seguem as mesmas regras do programa do computador
+ * (baixar_instagram.py).
  */
-final class Site {
-    static final String TIKTOK = "tiktok";
-    static final String INSTAGRAM = "instagram";
+final class Instagram {
+    static final String PASTA = "Movies/Instagram";
+    static final String REFERER = "https://www.instagram.com/";
+    static final String LOGIN = "https://www.instagram.com/accounts/login/";
 
-    /** Qualquer endereço do TikTok ou do Instagram dentro de um texto. */
+    /** Qualquer endereço do Instagram dentro de um texto. */
     static final Pattern LINK_QUALQUER = Pattern.compile(
-            "https?://(?:[\\w-]+\\.)*(?:tiktok\\.com|instagram\\.com|instagr\\.am)/[^\\s\"'<>]+",
-            Pattern.CASE_INSENSITIVE);
-
-    /** TikTok: só links de vídeo (perfis, hashtags e músicas ficam de fora). */
-    static final Pattern LINK_TIKTOK = Pattern.compile(
-            "https?://(?:(?:www\\.|m\\.)?tiktok\\.com/(?:@[\\w.-]*/)?video/\\d+"
-                    + "|m\\.tiktok\\.com/v/\\d+"
-                    + "|(?:vm|vt)\\.tiktok\\.com/\\w+"
-                    + "|(?:www\\.)?tiktok\\.com/t/\\w+)",
-            Pattern.CASE_INSENSITIVE);
+            "https?://(?:[\\w-]+\\.)*(?:instagram\\.com|instagr\\.am)/[^\\s\"'<>]+", Pattern.CASE_INSENSITIVE);
 
     /**
-     * Instagram: Reels e posts (/reel/, /reels/, /p/, /tv/), com ou sem o perfil antes
+     * Reels e posts (/reel/, /reels/, /p/, /tv/), com ou sem o perfil antes
      * (instagram.com/fulano/reel/...), e o encurtador instagr.am. Perfis, stories e páginas
      * de áudio ficam de fora. Grupo 1 ou 2: o tipo; grupo 3: o código do post.
      */
-    static final Pattern LINK_INSTAGRAM = Pattern.compile(
+    static final Pattern LINK_VIDEO = Pattern.compile(
             "https?://(?:(?:www\\.|m\\.)?instagram\\.com/(?:[\\w.]+/)?(reels?|p|tv)/(?!audio/)"
                     + "|(?:www\\.)?instagr\\.am/(reels?|p|tv)/)([\\w-]+)",
             Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern DOMINIO_INSTAGRAM = Pattern.compile(
-            "^https?://(?:[\\w-]+\\.)*(?:instagram\\.com|instagr\\.am)/", Pattern.CASE_INSENSITIVE);
-
-    private Site() {}
-
-    static String doLink(String link) {
-        return link != null && DOMINIO_INSTAGRAM.matcher(link).find() ? INSTAGRAM : TIKTOK;
-    }
-
-    static boolean ehInstagram(String site) {
-        return INSTAGRAM.equals(site);
-    }
+    private Instagram() {}
 
     static boolean ehLinkDeVideo(String link) {
-        return link != null
-                && (LINK_TIKTOK.matcher(link).lookingAt() || LINK_INSTAGRAM.matcher(link).lookingAt());
+        return link != null && LINK_VIDEO.matcher(link).lookingAt();
     }
 
-    /** Código do post do Instagram ("" se não for um link de post). */
+    /** Código do post ("" se não for um link de post). */
     static String codigo(String link) {
-        Matcher m = link == null ? null : LINK_INSTAGRAM.matcher(link);
+        Matcher m = link == null ? null : LINK_VIDEO.matcher(link);
         return m != null && m.lookingAt() ? m.group(3) : "";
     }
 
     /**
-     * Mesmo vídeo com ?is_from_webapp=1, ?igsh=... etc. conta uma vez só. No Instagram vale
-     * só o código do post (/reel/X, /p/X e /fulano/reel/X são o mesmo vídeo); o código
-     * diferencia maiúsculas de minúsculas.
+     * Mesmo vídeo com ?igsh=... etc. conta uma vez só: vale só o código do post (/reel/X,
+     * /p/X e /fulano/reel/X são o mesmo vídeo). O código diferencia maiúsculas de minúsculas.
      */
     static String chave(String link) {
         String codigo = codigo(link);
-        if (!codigo.isEmpty()) return "instagram:" + codigo;
-        String s = link.split("[?#]", 2)[0];
-        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
-        return s.toLowerCase(Locale.ROOT);
+        return codigo.isEmpty() ? link.split("[?#]", 2)[0] : codigo;
     }
 
-    /** A página que o WebView abre: no Instagram, o endereço limpo, sem ?igsh=. */
+    /** A página que o WebView abre: o endereço limpo, sem ?igsh=. */
     static String paginaParaAbrir(String link) {
-        Matcher m = LINK_INSTAGRAM.matcher(link);
+        Matcher m = LINK_VIDEO.matcher(link);
         if (!m.lookingAt()) return link;
         String tipo = (m.group(1) != null ? m.group(1) : m.group(2)).toLowerCase(Locale.ROOT);
         if (tipo.equals("reels")) tipo = "reel";
         return "https://www.instagram.com/" + tipo + "/" + m.group(3) + "/";
     }
 
-    /** Link para voltar ao vídeo a partir do nome do arquivo salvo. */
-    static String linkDoArquivo(String site, String autor, String id) {
-        if (ehInstagram(site)) return "https://www.instagram.com/reel/" + id + "/";
-        return "https://www.tiktok.com/@" + (autor.isEmpty() ? "_" : autor) + "/video/" + id;
+    /** Link para voltar ao vídeo a partir do código no nome do arquivo salvo. */
+    static String linkDoCodigo(String codigo) {
+        return "https://www.instagram.com/reel/" + codigo + "/";
     }
 
-    static String nome(String site) {
-        return ehInstagram(site) ? "Instagram" : "TikTok";
-    }
-
-    static String pasta(String site) {
-        return ehInstagram(site) ? "Movies/Instagram" : "Movies/TikTok";
-    }
-
-    static String script(String site) {
-        return ehInstagram(site) ? "extrair-instagram.js" : "extrair.js";
-    }
-
-    static String referer(String site) {
-        return ehInstagram(site) ? "https://www.instagram.com/" : "https://www.tiktok.com/";
-    }
-
-    /** "autor - legenda [id].mp4", o padrão que a lista sabe ler de volta. */
-    static String nomeDoArquivo(String site, String autor, String titulo, String id) {
+    /** "usuario - legenda [codigo].mp4", o padrão que a lista sabe ler de volta. */
+    static String nomeDoArquivo(String autor, String titulo, String id) {
         String t = titulo.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]+", " ").replaceAll("\\s+", " ").trim();
         if (t.length() > 60) t = t.substring(0, 60).trim();
         String a = autor.replaceAll("[^\\w.-]+", "").trim();
-        StringBuilder s = new StringBuilder(a.isEmpty() ? site : a);
+        StringBuilder s = new StringBuilder(a.isEmpty() ? "instagram" : a);
         if (!t.isEmpty()) s.append(" - ").append(t);
         String codigo = id.replaceAll("[^\\w-]+", "");
         s.append(" [").append(codigo.isEmpty() ? String.valueOf(System.currentTimeMillis()) : codigo).append("].mp4");

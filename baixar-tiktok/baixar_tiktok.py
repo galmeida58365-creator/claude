@@ -1,13 +1,10 @@
-"""Baixar Vídeos (TikTok e Instagram)
+"""Baixar TikTok
 
-Cole o link de um vídeo do TikTok ou de um Reel/post do Instagram e ele é
-baixado sozinho, na melhor qualidade disponível (no TikTok, sem marca
-d'água). Também dá para só copiar o link (Compartilhar > Copiar link) que o
-programa percebe e baixa.
+Cole o link de um vídeo do TikTok e ele é baixado sozinho, na melhor
+qualidade disponível e sem marca d'água. Também dá para só copiar o link
+(no TikTok: Compartilhar > Copiar link) que o programa percebe e baixa.
 
-Usa o yt-dlp (https://github.com/yt-dlp/yt-dlp) para falar com os sites e o
-ffmpeg do pacote imageio-ffmpeg para juntar vídeo e som do Instagram, que na
-melhor qualidade vêm separados.
+Usa o yt-dlp (https://github.com/yt-dlp/yt-dlp) para falar com o TikTok.
 """
 
 import json
@@ -26,20 +23,12 @@ try:
 except ImportError:  # avisado na tela ao abrir
     yt_dlp = None
 
-try:
-    import imageio_ffmpeg
-except ImportError:  # sem ele o Instagram baixa a versão "pronta", de qualidade menor
-    imageio_ffmpeg = None
-
 
 ARQUIVO_CONFIG = Path.home() / ".baixar_tiktok.json"
 PASTA_PADRAO = Path.home() / "Downloads" / "TikTok"
 
-# Qualquer endereço do TikTok ou do Instagram dentro de um texto.
-LINK_QUALQUER = re.compile(
-    r"https?://(?:[\w-]+\.)*(?:tiktok\.com|instagram\.com|instagr\.am)/[^\s\"'<>]+",
-    re.IGNORECASE,
-)
+# Qualquer endereço do tiktok.com dentro de um texto.
+LINK_TIKTOK = re.compile(r"https?://(?:[\w-]+\.)*tiktok\.com/[^\s\"'<>]+", re.IGNORECASE)
 
 # Só links de vídeo: o endereço completo (/@perfil/video/123, /video/123,
 # m.tiktok.com/v/123) ou os links curtos de compartilhar (vm., vt., /t/),
@@ -55,18 +44,6 @@ LINK_VIDEO = re.compile(
     re.IGNORECASE | re.VERBOSE,
 )
 
-# Instagram: Reels e posts (/reel/, /reels/, /p/, /tv/), com ou sem o nome
-# do perfil antes (instagram.com/fulano/reel/...), e o encurtador instagr.am.
-# Perfis, stories e páginas de áudio ficam de fora. O grupo "codigo" é o
-# código do post, o mesmo em todos os jeitos de compartilhar o link.
-LINK_INSTAGRAM = re.compile(
-    r"""https?://(?:
-        (?:www\.|m\.)?instagram\.com/(?:[\w.]+/)?(?:reels?|p|tv)/(?!audio/)
-      | (?:www\.)?instagr\.am/(?:reels?|p|tv)/
-    )(?P<codigo>[\w-]+)""",
-    re.IGNORECASE | re.VERBOSE,
-)
-
 # Melhor qualidade sem marca d'água: entre os formatos com vídeo, descarta os
 # marcados como "watermarked" e os que não tocam (bytevc2). A ordenação põe a
 # maior resolução primeiro e, na mesma resolução, prefere H.264, que abre em
@@ -79,55 +56,23 @@ FORMATO = (
 ORDEM_FORMATOS = ["res", "vcodec:h264", "br"]
 NOME_ARQUIVO = "%(uploader,creator|tiktok)s - %(title).70B [%(id)s].%(ext)s"
 
-# Instagram: na melhor qualidade o vídeo e o som vêm separados (DASH) e o
-# ffmpeg junta os dois num .mp4. Sem ffmpeg, fica com o melhor arquivo pronto.
-FORMATO_INSTAGRAM = "bv*+ba/b"
-FORMATO_INSTAGRAM_SEM_FFMPEG = "b"
-ORDEM_FORMATOS_INSTAGRAM = ["res", "vcodec:h264", "acodec:aac", "br"]
-# No Instagram o "title" é só "Video by fulano"; a legenda fica em "description".
-NOME_ARQUIVO_INSTAGRAM = "%(channel,uploader_id|instagram)s - %(description,title).70B [%(id)s].%(ext)s"
-
-LOGIN_OPCOES = {"nenhum": "Nenhum", "firefox": "Firefox"}
-
-
-def caminho_ffmpeg():
-    """O ffmpeg que vem no pacote imageio-ffmpeg, ou None se não tiver."""
-    if imageio_ffmpeg is None:
-        return None
-    try:
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:
-        return None
-
 
 def achar_links(texto):
-    """Links do TikTok e do Instagram no texto, na ordem, sem repetir."""
+    """Links do TikTok no texto, na ordem, sem repetir."""
     links = []
-    for link in LINK_QUALQUER.findall(texto or ""):
+    for link in LINK_TIKTOK.findall(texto or ""):
         link = link.rstrip(".,;:!?)]}")
         if link not in links:
             links.append(link)
     return links
 
 
-def site_do_link(link):
-    """'instagram' ou 'tiktok'."""
-    return "instagram" if re.search(r"instagram\.com|instagr\.am", link, re.IGNORECASE) else "tiktok"
-
-
 def eh_link_de_video(link):
-    return LINK_VIDEO.match(link) is not None or LINK_INSTAGRAM.match(link) is not None
+    return LINK_VIDEO.match(link) is not None
 
 
 def chave_do_link(link):
-    """Mesmo vídeo com ?is_from_webapp=1, ?igsh=... etc. conta uma vez só.
-
-    No Instagram vale só o código do post: /reel/X, /p/X e /fulano/reel/X são
-    o mesmo vídeo. O código diferencia maiúsculas de minúsculas.
-    """
-    achou = LINK_INSTAGRAM.match(link)
-    if achou:
-        return "instagram:" + achou.group("codigo")
+    """Mesmo vídeo com ?is_from_webapp=1&sender_device=pc etc. conta uma vez só."""
     return link.split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
 
 
@@ -135,35 +80,20 @@ class ErroAmigavel(Exception):
     """Erro com uma mensagem pronta para mostrar na tela."""
 
 
-def traduzir_erro(erro, site="tiktok", com_login=False):
+def traduzir_erro(erro):
     texto = str(erro)
     minusculo = texto.lower()
-    nome = "Instagram" if site == "instagram" else "TikTok"
-    if "firefox" in minusculo and ("could not find" in minusculo or "cookies database" in minusculo):
-        return ("Não achei o Firefox neste computador. Instale o Firefox e entre no "
-                "Instagram nele, ou escolha \"Login do Instagram: Nenhum\".")
     if "private" in minusculo:
-        return "Vídeo privado: só o dono (e quem ele aprovou) consegue ver."
-    if "there is no video" in minusculo or "no video formats" in minusculo:
-        return "Esse post é de fotos, não de vídeo."
-    if ("login" in minusculo or "log in" in minusculo or "logged-in" in minusculo
-            or "cookies" in minusculo or "18 years" in minusculo):
-        if site == "instagram" and not com_login:
-            return ("O Instagram pediu login para este vídeo. Entre no Instagram pelo "
-                    "Firefox e escolha \"Login do Instagram: Firefox\" aqui embaixo.")
-        if site == "instagram":
-            return ("O Instagram pediu login mesmo com o Firefox. Abra o instagram.com no "
-                    "Firefox, confira se você está logado e se o vídeo abre lá, e tente de novo.")
+        return "Vídeo privado: só o dono consegue ver."
+    if "login" in minusculo or "log in" in minusculo or "cookies" in minusculo:
         return "O TikTok pediu login para este vídeo (ele pode ter restrição de idade)."
     if "not available" in minusculo or "404" in minusculo or "removed" in minusculo:
         return "Vídeo não encontrado: pode ter sido apagado ou o link está incompleto."
     if "unable to extract" in minusculo or "unsupported url" in minusculo:
-        return (f"O {nome} mudou alguma coisa. Feche o programa e abra de novo pelo "
+        return ("O TikTok mudou alguma coisa. Feche o programa e abra de novo pelo "
                 "arquivo Abrir-Baixar-TikTok.bat: ele atualiza o yt-dlp, que costuma resolver.")
-    if "429" in minusculo or "rate-limit" in minusculo or "too many requests" in minusculo:
-        return f"O {nome} pediu uma pausa (muitos pedidos seguidos). Espere alguns minutos."
     if any(p in minusculo for p in ("timed out", "connection", "network", "getaddrinfo", "resolve")):
-        return f"Sem conexão com o {nome}. Confira a internet e tente de novo."
+        return "Sem conexão com o TikTok. Confira a internet e tente de novo."
     texto = re.sub(r"^ERROR:\s*", "", texto)
     texto = re.sub(r"^\[[^\]]+\]\s*[\w-]+:\s*", "", texto)
     return texto[:300]
@@ -185,32 +115,12 @@ class LogSilencioso:
         pass
 
 
-def opcoes_do_site(site, login):
-    """Formato, nome do arquivo e login de cada site."""
-    if site != "instagram":
-        return {"format": FORMATO, "format_sort": ORDEM_FORMATOS}, NOME_ARQUIVO
-    opcoes = {"format_sort": ORDEM_FORMATOS_INSTAGRAM}
-    ffmpeg = caminho_ffmpeg()
-    if ffmpeg:
-        opcoes["format"] = FORMATO_INSTAGRAM
-        opcoes["ffmpeg_location"] = ffmpeg
-        opcoes["merge_output_format"] = "mp4"
-    else:
-        opcoes["format"] = FORMATO_INSTAGRAM_SEM_FFMPEG
-    if login == "firefox":
-        opcoes["cookiesfrombrowser"] = ("firefox",)
-    return opcoes, NOME_ARQUIVO_INSTAGRAM
-
-
-def baixar_video(link, pasta, avisar, login="nenhum"):
+def baixar_video(link, pasta, avisar):
     """Baixa um vídeo e devolve o caminho do arquivo.
 
     avisar(texto) recebe o andamento ("Baixando 42%"...). Roda fora da tela,
-    numa thread própria. login: "nenhum" ou "firefox" (só vale no Instagram).
+    numa thread própria.
     """
-    site = site_do_link(link)
-    do_site, nome_arquivo = opcoes_do_site(site, login)
-    com_login = "cookiesfrombrowser" in do_site
 
     def andamento(d):
         if d.get("status") == "downloading":
@@ -224,8 +134,9 @@ def baixar_video(link, pasta, avisar, login="nenhum"):
             avisar("Finalizando...")
 
     opcoes = {
-        **do_site,
-        "outtmpl": {"default": str(Path(pasta) / nome_arquivo)},
+        "format": FORMATO,
+        "format_sort": ORDEM_FORMATOS,
+        "outtmpl": {"default": str(Path(pasta) / NOME_ARQUIVO)},
         "windowsfilenames": True,
         "noplaylist": True,
         "overwrites": False,
@@ -245,12 +156,9 @@ def baixar_video(link, pasta, avisar, login="nenhum"):
         try:
             info = ydl.extract_info(link, download=False)
         except yt_dlp.utils.DownloadError as erro:
-            raise ErroAmigavel(traduzir_erro(erro, site, com_login)) from erro
+            raise ErroAmigavel(traduzir_erro(erro)) from erro
 
         if info.get("_type") in ("playlist", "multi_video") or "entries" in info:
-            if site == "instagram":
-                raise ErroAmigavel("Esse post tem vários vídeos/fotos (carrossel). "
-                                   "Por enquanto o programa baixa só posts com um vídeo.")
             raise ErroAmigavel("Esse link não é de um vídeo só (parece um perfil ou uma lista).")
         if info.get("vcodec") == "none" or not info.get("formats"):
             raise ErroAmigavel("Esse post é de fotos, não de vídeo.")
@@ -259,21 +167,11 @@ def baixar_video(link, pasta, avisar, login="nenhum"):
         try:
             info = ydl.process_ie_result(info, download=True)
         except yt_dlp.utils.DownloadError as erro:
-            raise ErroAmigavel(traduzir_erro(erro, site, com_login)) from erro
+            raise ErroAmigavel(traduzir_erro(erro)) from erro
 
         baixados = info.get("requested_downloads") or [{}]
         caminho = baixados[-1].get("filepath") or ydl.prepare_filename(info)
         return Path(caminho), info
-
-
-def titulo_do_video(info, caminho):
-    """O que mostrar na lista: no Instagram, a legenda (o "title" é só "Video by fulano")."""
-    if info.get("extractor_key", "").lower().startswith("instagram"):
-        legenda = (info.get("description") or "").strip().split("\n", 1)[0].strip()
-        dono = info.get("channel") or info.get("uploader_id") or ""
-        if legenda:
-            return f"{dono} - {legenda[:90]}" if dono else legenda[:90]
-    return (info.get("title") or "").strip() or caminho.name
 
 
 def qualidade(info):
@@ -298,8 +196,6 @@ class App:
         self.config = self.ler_config()
         self.pasta = tk.StringVar(value=self.config.get("pasta") or str(PASTA_PADRAO))
         self.vigiar = tk.BooleanVar(value=self.config.get("vigiar", True))
-        login = self.config.get("login_instagram", "nenhum")
-        self.login = tk.StringVar(value=LOGIN_OPCOES.get(login, LOGIN_OPCOES["nenhum"]))
         self.link = tk.StringVar()
 
         self.fila = queue.Queue()            # links esperando para baixar
@@ -317,7 +213,7 @@ class App:
         if yt_dlp is None:
             messagebox.showerror(
                 "Falta o yt-dlp",
-                "O programa precisa do yt-dlp para baixar os vídeos.\n\n"
+                "O programa precisa do yt-dlp para baixar do TikTok.\n\n"
                 "Abra pelo arquivo Abrir-Baixar-TikTok.bat (ele instala sozinho) "
                 "ou rode no terminal:\n\npython -m pip install -U yt-dlp",
             )
@@ -326,7 +222,7 @@ class App:
 
     def montar_tela(self):
         r = self.raiz
-        r.title("Baixar Vídeos")
+        r.title("Baixar TikTok")
         r.geometry("720x480")
         r.minsize(520, 360)
 
@@ -341,8 +237,7 @@ class App:
         corpo = ttk.Frame(r, padding=14)
         corpo.pack(fill="both", expand=True)
 
-        ttk.Label(corpo, text="Cole o link do vídeo do TikTok ou do Instagram:",
-                  font=("Segoe UI", 11)).pack(anchor="w")
+        ttk.Label(corpo, text="Cole o link do vídeo do TikTok:", font=("Segoe UI", 11)).pack(anchor="w")
 
         linha = ttk.Frame(corpo)
         linha.pack(fill="x", pady=(6, 4))
@@ -355,18 +250,8 @@ class App:
 
         ttk.Checkbutton(
             corpo, variable=self.vigiar, command=self.salvar_config,
-            text="Baixar sozinho quando eu copiar um link de vídeo (Compartilhar > Copiar link)",
-        ).pack(anchor="w", pady=(2, 4))
-
-        linha_login = ttk.Frame(corpo)
-        linha_login.pack(fill="x", pady=(0, 10))
-        ttk.Label(linha_login, text="Login do Instagram:").pack(side="left")
-        escolha = ttk.Combobox(linha_login, textvariable=self.login, state="readonly", width=10,
-                               values=list(LOGIN_OPCOES.values()))
-        escolha.pack(side="left", padx=6)
-        escolha.bind("<<ComboboxSelected>>", lambda e: self.salvar_config())
-        ttk.Label(linha_login, foreground="#777",
-                  text="Firefox: usa a conta em que você já entrou no Instagram pelo Firefox.").pack(side="left")
+            text="Baixar sozinho quando eu copiar um link do TikTok (Compartilhar > Copiar link)",
+        ).pack(anchor="w", pady=(2, 10))
 
         caixa = ttk.Frame(corpo)
         caixa.pack(fill="both", expand=True)
@@ -400,8 +285,8 @@ class App:
     def colar_e_baixar(self):
         texto = self.ler_area_de_transferencia()
         if not achar_links(texto):
-            messagebox.showinfo("Nenhum link", "Não achei um link do TikTok ou do Instagram copiado.\n\n"
-                                "No app, toque em Compartilhar > Copiar link e tente de novo.")
+            messagebox.showinfo("Nenhum link", "Não achei um link do TikTok copiado.\n\n"
+                                "No TikTok, toque em Compartilhar > Copiar link e tente de novo.")
             return
         self.ultima_area = texto
         self.receber_texto(texto)
@@ -412,7 +297,7 @@ class App:
             self.link.set("")
             self.receber_texto(texto)
         elif avisar_se_vazio and texto.strip():
-            messagebox.showinfo("Link não reconhecido", "Isso não parece um link do TikTok ou do Instagram.")
+            messagebox.showinfo("Link não reconhecido", "Isso não parece um link do TikTok.")
 
     def olhar_area_de_transferencia(self):
         if self.vigiar.get():
@@ -455,14 +340,13 @@ class App:
                 caminho, info = baixar_video(
                     link, self.pasta.get(),
                     lambda texto, item=item: self.recados.put(("andamento", item, texto, None)),
-                    login=self.login_escolhido(),
                 )
-                titulo = titulo_do_video(info, caminho)
+                titulo = (info.get("title") or "").strip() or caminho.name
                 self.recados.put(("ok", item, (titulo, caminho, qualidade(info)), chave))
             except ErroAmigavel as erro:
                 self.recados.put(("erro", item, str(erro), chave))
             except Exception as erro:  # nunca deixar a fila parar
-                self.recados.put(("erro", item, traduzir_erro(erro, site_do_link(link)), chave))
+                self.recados.put(("erro", item, traduzir_erro(erro), chave))
 
     def ler_recados(self):
         try:
@@ -515,16 +399,10 @@ class App:
         except (OSError, ValueError):
             return {}
 
-    def login_escolhido(self):
-        """"nenhum" ou "firefox", a partir do que aparece na caixa de escolha."""
-        texto = self.login.get()
-        return next((chave for chave, nome in LOGIN_OPCOES.items() if nome == texto), "nenhum")
-
     def salvar_config(self):
         try:
             ARQUIVO_CONFIG.write_text(
-                json.dumps({"pasta": self.pasta.get(), "vigiar": self.vigiar.get(),
-                            "login_instagram": self.login_escolhido()}),
+                json.dumps({"pasta": self.pasta.get(), "vigiar": self.vigiar.get()}),
                 encoding="utf-8",
             )
         except OSError:
