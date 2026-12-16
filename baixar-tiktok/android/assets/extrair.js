@@ -85,6 +85,28 @@ function escolherVideos(item) {
   return { urls: limpar(urls), marca: limpar(marca) };
 }
 
+// Endereço da página (depois de abrir um link curto vm.tiktok.com, vira o completo).
+function enderecoDaPagina(doc) {
+  return (doc.location && doc.location.href) || '';
+}
+
+function idDaPagina(doc) {
+  var m = /\/video\/(\d+)/.exec(enderecoDaPagina(doc));
+  return m ? m[1] : '';
+}
+
+function autorDaPagina(doc) {
+  var m = /\/@([\w.-]+)/.exec(enderecoDaPagina(doc));
+  return m ? m[1] : '';
+}
+
+// Título da aba: "legenda | nome do perfil | TikTok" -> "legenda".
+function tituloDaAba(doc) {
+  var partes = (doc.title || '').replace(/\s*\|\s*TikTok\s*$/i, '').split(' | ');
+  if (partes.length > 1) partes.pop();
+  return partes.join(' | ').trim();
+}
+
 function extrair(doc) {
   var dados = dadosDaPagina(doc);
   if (dados) {
@@ -97,9 +119,10 @@ function extrair(doc) {
       var v = item.video || {};
       if (escolha.urls.length || escolha.marca.length) {
         return {
-          id: String(item.id || ''),
+          id: String(item.id || idDaPagina(doc)),
           titulo: item.desc || '',
-          autor: (autor && (autor.uniqueId || autor.nickname)) || (typeof autor === 'string' ? autor : ''),
+          autor: (autor && (autor.uniqueId || autor.nickname)) || (typeof autor === 'string' ? autor : '')
+            || autorDaPagina(doc),
           largura: v.width || 0,
           altura: v.height || 0,
           capa: [v.originCover, v.cover, v.dynamicCover].filter(ehCapa)[0] || '',
@@ -113,7 +136,7 @@ function extrair(doc) {
   var tag = doc.querySelector('video');
   var src = tag && (tag.currentSrc || tag.src || (tag.querySelector('source') || {}).src);
   if (ehHttp(src)) {
-    return { id: '', titulo: doc.title || '', autor: '', largura: tag.videoWidth || 0,
+    return { id: idDaPagina(doc), titulo: tituloDaAba(doc), autor: autorDaPagina(doc), largura: tag.videoWidth || 0,
              altura: tag.videoHeight || 0, urls: [src], marca: [] };
   }
   return null;

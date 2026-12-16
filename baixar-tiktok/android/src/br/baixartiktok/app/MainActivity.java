@@ -66,8 +66,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -98,6 +100,8 @@ public class MainActivity extends Activity {
             Pattern.CASE_INSENSITIVE);
     // "autor - título [id].mp4", o nome que o app dá aos arquivos.
     static final Pattern NOME_SALVO = Pattern.compile("^(.*?)(?: - (.*))? \\[(\\w+)\\]\\.mp4$");
+    // O número do vídeo no endereço: tiktok.com/@perfil/video/7312345678901234567
+    static final Pattern ID_NO_LINK = Pattern.compile("/video/(\\d+)");
 
     static final String PASTA = "Movies/TikTok";
     static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -114,6 +118,10 @@ public class MainActivity extends Activity {
     final ArrayDeque<Pedido> fila = new ArrayDeque<>();
     final Set<String> pedidos = new HashSet<>();
     final List<Pedido> itens = new ArrayList<>();
+    // Números dos vídeos que já estão na lista (salvos) ou baixando agora: o mesmo vídeo
+    // pode chegar por links diferentes (vm.tiktok.com/... e o endereço completo).
+    final Set<String> idsSalvos = new HashSet<>();
+    final Set<String> idsBaixando = new HashSet<>();
     Pedido atual;
     String scriptExtrair;
     SharedPreferences prefs;
@@ -127,7 +135,8 @@ public class MainActivity extends Activity {
     View vazio;
 
     static class Pedido {
-        String link, chave, autor = "", qualidade = "";
+        String link, chave, id = "", autor = "", qualidade = "";
+        final List<Uri> copias = new ArrayList<>(); // arquivos repetidos do mesmo vídeo
         long inicio, bytes;
         boolean baixando, paginaVisivel, temCapa, comErro;
         Uri arquivo;
@@ -148,7 +157,8 @@ public class MainActivity extends Activity {
         definirCores();
         montarTela();
         carregarSalvos();
-        receberIntent(getIntent());
+        // Se a tela foi recriada (ex.: troca de tema), o "Compartilhar" já foi atendido.
+        if (salvo == null) receberIntent(getIntent());
     }
 
     void definirCores() {
@@ -380,6 +390,10 @@ public class MainActivity extends Activity {
             m.add(0, 1, 0, "Compartilhar");
             m.add(0, 2, 1, "Apagar do celular");
         }
+        if (!p.copias.isEmpty()) {
+            m.add(0, 6, 2, p.copias.size() == 1 ? "Apagar a cópia repetida"
+                    : "Apagar as " + p.copias.size() + " cópias repetidas");
+        }
         if (p.comErro && p.link != null && LINK_VIDEO.matcher(p.link).lookingAt()) {
             m.add(0, 3, 0, "Tentar de novo");
         }
@@ -396,6 +410,7 @@ public class MainActivity extends Activity {
                     case 3: tentarDeNovo(p); break;
                     case 4: removerLinha(p); break;
                     case 5: copiarLink(p); break;
+                    case 6: apagarCopias(p); break;
                 }
                 return true;
             }
@@ -410,6 +425,7 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 final List<Pedido> salvos = new ArrayList<>();
+                final Map<String, Pedido> porVideo = new HashMap<>();
                 String[] col = {MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
                         MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE,
                         MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT};
@@ -427,11 +443,22 @@ public class MainActivity extends Activity {
                             p.autor = "tiktok".equals(m.group(1)) ? "" : m.group(1);
                             titulo = m.group(2) != null ? m.group(2) : (p.autor.isEmpty() ? "Vídeo do TikTok" : p.autor);
                             p.link = "https://www.tiktok.com/@" + (p.autor.isEmpty() ? "_" : p.autor) + "/video/" + m.group(3);
+                            p.id = m.group(3);
                         }
                         p.chave = titulo; // só para guardar o título até a linha existir
                         p.bytes = c.getLong(3);
                         p.qualidade = qualidade(c.getInt(4), c.getInt(5));
                         p.inicio = c.getLong(2); // duração em ms
+                        // O mesmo vídeo salvo mais de uma vez aparece numa linha só (a mais nova).
+                        // Números de vídeo do TikTok têm 19 dígitos; os mais curtos são de versões
+                        // antigas do app, que não achavam o número: aí compara título e tamanho.
+                        String chaveVideo = p.id.length() >= 15 ? p.id : titulo + "|" + p.bytes;
+                        Pedido primeiro = porVideo.get(chaveVideo);
+                        if (primeiro != null) {
+                            primeiro.copias.add(p.arquivo);
+                            continue;
+                        }
+                        porVideo.put(chaveVideo, p);
                         salvos.add(p);
                     }
                 } catch (Exception ignorado) {
@@ -447,6 +474,7 @@ public class MainActivity extends Activity {
                             View v = linha(p);
                             lista.addView(v);
                             itens.add(p);
+                            if (p.id.length() >= 15) idsSalvos.add(p.id);
                             p.titulo.setText(titulo);
                             mostrarPronto(p, duracao);
                             carregarMiniatura(p);
@@ -469,8 +497,14 @@ public class MainActivity extends Activity {
 
     void receberIntent(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        // Abrir pelos apps recentes entrega de novo o mesmo "Compartilhar" antigo: ignora.
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         String texto = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (texto == null) texto = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        // Marca como atendido, para não baixar de novo se o Android entregar outra vez.
+        intent.setAction(Intent.ACTION_MAIN);
+        intent.removeExtra(Intent.EXTRA_TEXT);
+        intent.removeExtra(Intent.EXTRA_SUBJECT);
         if (texto == null || acharLinks(texto).isEmpty()) {
             Toast.makeText(this, "Não achei um link do TikTok no que foi compartilhado.", Toast.LENGTH_LONG).show();
             return;
@@ -531,6 +565,11 @@ public class MainActivity extends Activity {
                 }
                 continue;
             }
+            String idLink = idDoLink(link);
+            if (!idLink.isEmpty() && (idsSalvos.contains(idLink) || idsBaixando.contains(idLink))) {
+                if (!soVideos) Toast.makeText(this, "Esse vídeo já está na lista", Toast.LENGTH_SHORT).show();
+                continue;
+            }
             String chave = chaveDoLink(link);
             if (!pedidos.add(chave)) continue;
             Pedido p = novaLinha(link);
@@ -579,6 +618,11 @@ public class MainActivity extends Activity {
             if (!links.contains(link)) links.add(link);
         }
         return links;
+    }
+
+    static String idDoLink(String link) {
+        Matcher m = ID_NO_LINK.matcher(link == null ? "" : link);
+        return m.find() ? m.group(1) : "";
     }
 
     static String chaveDoLink(String link) {
@@ -716,7 +760,12 @@ public class MainActivity extends Activity {
         for (String u : urls) cookies.add(cm.getCookie(u));
 
         final String agente = web.getSettings().getUserAgentString();
-        final String id = r.optString("id");
+        // O número do vídeo vem da página; se faltar, do endereço da página ou do link.
+        String idAchado = r.optString("id");
+        if (idAchado.isEmpty()) idAchado = idDoLink(pagina);
+        if (idAchado.isEmpty()) idAchado = idDoLink(p.link);
+        final String id = idAchado;
+        p.id = id;
         final String nome = nomeDoArquivo(r.optString("autor"), r.optString("titulo"), id);
         p.autor = r.optString("autor").replaceAll("[^\\w.-]+", "");
         p.qualidade = qualidade(r.optInt("largura"), r.optInt("altura"));
@@ -728,12 +777,24 @@ public class MainActivity extends Activity {
         atual = null;
         web.loadUrl("about:blank");
 
+        if (!id.isEmpty() && idsBaixando.contains(id)) {
+            // O mesmo vídeo já está baixando por outro link.
+            removerLinha(p);
+            pedidos.remove(p.chave);
+            processarFila();
+            return;
+        }
+
         Uri existente = id.isEmpty() ? null : acharJaBaixado(id);
         if (existente != null) {
             // Já está na galeria: tira a linha antiga e deixa esta, no topo.
             for (Pedido outro : new ArrayList<>(itens)) {
-                if (outro != p && existente.equals(outro.arquivo)) removerLinha(outro);
+                if (outro != p && (existente.equals(outro.arquivo) || (!id.isEmpty() && id.equals(outro.id)))) {
+                    p.copias.addAll(outro.copias);
+                    removerLinha(outro);
+                }
             }
+            idsSalvos.add(id);
             p.arquivo = existente;
             p.baixando = false;
             mostrarPronto(p, -1);
@@ -744,6 +805,7 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (!id.isEmpty()) idsBaixando.add(id);
         situacao(p, "Baixando" + (p.qualidade.isEmpty() ? "" : " · " + p.qualidade), CINZA);
         new Thread(new Runnable() {
             public void run() {
@@ -758,6 +820,8 @@ public class MainActivity extends Activity {
                             h.post(new Runnable() {
                                 public void run() {
                                     p.baixando = false;
+                                    idsBaixando.remove(id);
+                                    if (!id.isEmpty()) idsSalvos.add(id);
                                     mostrarPronto(p, duracao);
                                     if (marca) situacao(p, p.meta.getText() + "\nSó achei a versão com marca d'água", CINZA);
                                     if (!p.temCapa) carregarMiniatura(p);
@@ -779,6 +843,7 @@ public class MainActivity extends Activity {
                 h.post(new Runnable() {
                     public void run() {
                         p.baixando = false;
+                        idsBaixando.remove(id);
                         pedidos.remove(p.chave);
                         erro(p, "Erro: " + msg);
                     }
@@ -1053,12 +1118,29 @@ public class MainActivity extends Activity {
     void apagar(Pedido p) {
         try {
             getContentResolver().delete(p.arquivo, null, null);
+            for (Uri copia : p.copias) getContentResolver().delete(copia, null, null);
+            idsSalvos.remove(p.id);
             removerLinha(p);
             if (p.chave != null) pedidos.remove(p.chave);
         } catch (Exception e) {
             Toast.makeText(this, "Não consegui apagar. Apague pela galeria, na pasta " + PASTA + ".",
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    void apagarCopias(Pedido p) {
+        int apagadas = 0;
+        for (Uri copia : new ArrayList<>(p.copias)) {
+            try {
+                getContentResolver().delete(copia, null, null);
+                p.copias.remove(copia);
+                apagadas++;
+            } catch (Exception ignorado) {
+                // fica para apagar pela galeria
+            }
+        }
+        Toast.makeText(this, apagadas == 1 ? "1 cópia apagada" : apagadas + " cópias apagadas",
+                Toast.LENGTH_SHORT).show();
     }
 
     // ------------------------------------------------------------------ utilidades
