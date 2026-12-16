@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Gera baixar-tiktok/dist/BaixarTikTok.apk, sem Android Studio.
+# Gera baixar-tiktok/dist/BaixarTikTok.apk (app "Baixar Vídeos": TikTok e Instagram), sem Android Studio.
 # Precisa de: Java (JDK 17+), python3, curl, unzip, zip.
 # Usa o alinhar.py e o Assina.java do app Caixa do Mês (pasta android/ na raiz).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSAO_CODIGO=4
-VERSAO_NOME=1.3
+VERSAO_CODIGO=5
+VERSAO_NOME=1.4
 SENHA=baixartiktok   # senha da chave de assinatura em baixar-tiktok.p12
 
 COMUM=../../android

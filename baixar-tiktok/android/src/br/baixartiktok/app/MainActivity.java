@@ -2,6 +2,7 @@ package br.baixartiktok.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
@@ -21,6 +22,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -41,7 +43,9 @@ import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
@@ -66,44 +70,46 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Baixar TikTok: recebe o link de um vídeo (pelo "Compartilhar" do TikTok, colando ou
- * copiando) e salva o vídeo na galeria, na melhor qualidade e sem marca d'água.
+ * Baixar Vídeos (o antigo Baixar TikTok): recebe o link de um vídeo do TikTok ou de um
+ * Reel/post do Instagram (pelo "Compartilhar", colando ou copiando) e salva o vídeo na
+ * galeria, na melhor qualidade (no TikTok, sem marca d'água).
  *
- * Como funciona: o vídeo é aberto num WebView, como num navegador comum. O assets/extrair.js
- * lê da própria página os endereços do vídeo, e o app baixa o melhor deles com os mesmos
- * cookies da página. Se o TikTok mostrar alguma verificação, a página aparece na tela para
- * a pessoa resolver.
+ * Como funciona: o vídeo é aberto num WebView, como num navegador comum. Um script por site
+ * (assets/extrair.js para o TikTok, assets/extrair-instagram.js para o Instagram) lê da
+ * própria página os endereços do vídeo, e o app baixa o melhor deles com os mesmos cookies
+ * da página. Se o site mostrar alguma verificação, a página aparece na tela para a pessoa
+ * resolver. O que muda de um site para o outro fica em Site.java.
+ *
+ * Instagram: muitos vídeos só abrem com login. O menu ⋮ do topo abre a página oficial de
+ * login do Instagram no WebView; os cookies ficam guardados e valem para os downloads.
  *
  * A tela segue a linha da aba de downloads do YouTube: fundo liso, barra de link
  * arredondada e uma lista com miniatura, duração e o menu ⋮.
  */
 public class MainActivity extends Activity {
 
-    // Mesmas regras do programa do computador (baixar_tiktok.py).
-    static final Pattern LINK_TIKTOK = Pattern.compile(
-            "https?://(?:[\\w-]+\\.)*tiktok\\.com/[^\\s\"'<>]+", Pattern.CASE_INSENSITIVE);
-    static final Pattern LINK_VIDEO = Pattern.compile(
-            "https?://(?:(?:www\\.|m\\.)?tiktok\\.com/(?:@[\\w.-]*/)?video/\\d+"
-                    + "|m\\.tiktok\\.com/v/\\d+"
-                    + "|(?:vm|vt)\\.tiktok\\.com/\\w+"
-                    + "|(?:www\\.)?tiktok\\.com/t/\\w+)",
-            Pattern.CASE_INSENSITIVE);
-    // "autor - título [id].mp4", o nome que o app dá aos arquivos.
-    static final Pattern NOME_SALVO = Pattern.compile("^(.*?)(?: - (.*))? \\[(\\w+)\\]\\.mp4$");
-
-    static final String PASTA = "Movies/TikTok";
+    // "autor - título [id].mp4", o nome que o app dá aos arquivos. No Instagram o id é o
+    // código do post, que pode ter "-".
+    static final Pattern NOME_SALVO = Pattern.compile("^(.*?)(?: - (.*))? \\[([\\w-]+)\\]\\.mp4$");
+    static final String[] PASTAS = {Site.pasta(Site.TIKTOK), Site.pasta(Site.INSTAGRAM)};
+    static final String LOGIN_INSTAGRAM = "https://www.instagram.com/accounts/login/";
+    static final String MSG_LOGIN = "O Instagram pediu login. Entre no Instagram pelo menu ⋮ "
+            + "(no alto da tela) para baixar este vídeo.";
     static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     static final Locale BR = new Locale("pt", "BR");
     static final long MOSTRAR_PAGINA_APOS = 15_000;   // ms sem achar o vídeo: mostra a página
+    static final long PLANO_C_APOS = 6_000;           // Instagram: usa o que a página baixou
     static final long DESISTIR_APOS = 120_000;
     static final int VERMELHO_YT = 0xFFFF0033;        // a barrinha de andamento
 
@@ -115,7 +121,8 @@ public class MainActivity extends Activity {
     final Set<String> pedidos = new HashSet<>();
     final List<Pedido> itens = new ArrayList<>();
     Pedido atual;
-    String scriptExtrair;
+    volatile Pedido naPagina;                         // o pedido da página aberta (lido fora da tela)
+    final Map<String, String> scripts = new HashMap<>();
     SharedPreferences prefs;
 
     EditText campo;
@@ -125,9 +132,10 @@ public class MainActivity extends Activity {
     TextView contagem;
     WebView web;
     View vazio;
+    boolean escuro;
 
     static class Pedido {
-        String link, chave, autor = "", qualidade = "";
+        String link, chave, autor = "", qualidade = "", site = Site.TIKTOK;
         long inicio, bytes;
         boolean baixando, paginaVisivel, temCapa, comErro;
         Uri arquivo;
@@ -135,6 +143,12 @@ public class MainActivity extends Activity {
         TextView titulo, meta, duracao;
         ImageView capa;
         ProgressBar barra;
+        // Para o "Copiar detalhes do erro": nada de senha nem cookies.
+        String erroMsg = "", paginaFinal = "";
+        long procurouMs = -1;
+        JSONObject diag;
+        final List<String> rede = new ArrayList<>();        // .mp4 que a página do Instagram pediu
+        final List<String> respostas = new ArrayList<>();   // o que o servidor respondeu no download
     }
 
     // ------------------------------------------------------------------ tela
@@ -143,8 +157,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle salvo) {
         super.onCreate(salvo);
         prefs = getSharedPreferences("baixar", MODE_PRIVATE);
-        scriptExtrair = "(function(){\n" + lerAsset("extrair.js")
-                + "\nreturn JSON.stringify(extrair(document));\n})()";
+        for (String site : new String[]{Site.TIKTOK, Site.INSTAGRAM}) {
+            scripts.put(site, lerAsset(Site.script(site)));
+        }
         definirCores();
         montarTela();
         carregarSalvos();
@@ -152,7 +167,7 @@ public class MainActivity extends Activity {
     }
 
     void definirCores() {
-        boolean escuro = (getResources().getConfiguration().uiMode
+        escuro = (getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         FUNDO = escuro ? 0xFF0F0F0F : 0xFFFFFFFF;
         CAMPO = escuro ? 0xFF272727 : 0xFFF2F2F2;
@@ -172,7 +187,7 @@ public class MainActivity extends Activity {
         barraLink.setGravity(Gravity.CENTER_VERTICAL);
         barraLink.setPadding(dp(12), dp(14), dp(12), 0);
         campo = new EditText(this);
-        campo.setHint("Colar link do TikTok");
+        campo.setHint("Colar link do TikTok ou Instagram");
         campo.setHintTextColor(CINZA);
         campo.setTextColor(TEXTO);
         campo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -215,13 +230,22 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lpBotao = new LinearLayout.LayoutParams(dp(48), dp(48));
         lpBotao.leftMargin = dp(10);
         barraLink.addView(botao, lpBotao);
+
+        final TextView menuTopo = texto("⋮", 22, TEXTO);
+        menuTopo.setGravity(Gravity.CENTER);
+        menuTopo.setContentDescription("Menu: entrar ou sair do Instagram");
+        menuTopo.setBackground(new RippleDrawable(ColorStateList.valueOf(TOQUE), null, null));
+        menuTopo.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { abrirMenuTopo(menuTopo); }
+        });
+        barraLink.addView(menuTopo, new LinearLayout.LayoutParams(dp(36), dp(48)));
         raiz.addView(barraLink);
 
-        TextView dica = texto("Ou, no TikTok: Compartilhar → Baixar TikTok", 13, CINZA);
+        TextView dica = texto("Ou, no TikTok ou no Instagram: Compartilhar → Baixar Vídeos", 13, CINZA);
         dica.setPadding(dp(30), dp(8), dp(16), 0);
         raiz.addView(dica);
 
-        // Página do TikTok. Fica com 1 px enquanto tudo vai bem; cresce se precisar de verificação.
+        // Página do vídeo. Fica com 1 px enquanto tudo vai bem; cresce se precisar de verificação.
         caixaPagina = new LinearLayout(this);
         caixaPagina.setOrientation(LinearLayout.VERTICAL);
         caixaPagina.setPadding(dp(12), 0, dp(12), 0);
@@ -277,8 +301,8 @@ public class MainActivity extends Activity {
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setPadding(0, dp(16), 0, dp(6));
         v.addView(t);
-        TextView d = texto("Copie o link de um vídeo no TikTok e volte aqui. "
-                + "O download começa sozinho e o vídeo vai para a galeria.", 14, CINZA);
+        TextView d = texto("Copie o link de um vídeo do TikTok ou de um Reel do Instagram e volte "
+                + "aqui. O download começa sozinho e o vídeo vai para a galeria.", 14, CINZA);
         d.setGravity(Gravity.CENTER_HORIZONTAL);
         v.addView(d);
         return v;
@@ -305,6 +329,21 @@ public class MainActivity extends Activity {
                     h.removeCallbacks(procurar);
                     h.postDelayed(procurar, 500);
                 }
+            }
+
+            // Plano C do Instagram: anota os .mp4 que a página pede. Roda fora da tela.
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest pedido) {
+                Pedido p = naPagina;
+                if (p != null && Site.ehInstagram(p.site)) {
+                    String u = pedido.getUrl().toString();
+                    if (Site.ehVideoDaRede(u)) {
+                        synchronized (p.rede) {
+                            if (!p.rede.contains(u) && p.rede.size() < 60) p.rede.add(u);
+                        }
+                    }
+                }
+                return null; // não muda nada: a página segue normal
             }
         });
     }
@@ -380,9 +419,10 @@ public class MainActivity extends Activity {
             m.add(0, 1, 0, "Compartilhar");
             m.add(0, 2, 1, "Apagar do celular");
         }
-        if (p.comErro && p.link != null && LINK_VIDEO.matcher(p.link).lookingAt()) {
+        if (p.comErro && Site.ehLinkDeVideo(p.link)) {
             m.add(0, 3, 0, "Tentar de novo");
         }
+        if (p.comErro) m.add(0, 6, 4, "Copiar detalhes do erro");
         if (p.arquivo == null && !p.baixando && p != atual && !fila.contains(p)) {
             m.add(0, 4, 2, "Tirar da lista");
         }
@@ -396,6 +436,7 @@ public class MainActivity extends Activity {
                     case 3: tentarDeNovo(p); break;
                     case 4: removerLinha(p); break;
                     case 5: copiarLink(p); break;
+                    case 6: copiarDetalhes(p); break;
                 }
                 return true;
             }
@@ -412,21 +453,26 @@ public class MainActivity extends Activity {
                 final List<Pedido> salvos = new ArrayList<>();
                 String[] col = {MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
                         MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE,
-                        MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT};
+                        MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT,
+                        MediaStore.Video.Media.RELATIVE_PATH};
                 try (Cursor c = getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, col,
-                        MediaStore.Video.Media.RELATIVE_PATH + " LIKE ? AND "
+                        "(" + MediaStore.Video.Media.RELATIVE_PATH + " LIKE ? OR "
+                                + MediaStore.Video.Media.RELATIVE_PATH + " LIKE ?) AND "
                                 + MediaStore.Video.Media.IS_PENDING + "=0",
-                        new String[]{PASTA + "%"}, MediaStore.Video.Media.DATE_ADDED + " DESC")) {
+                        new String[]{PASTAS[0] + "%", PASTAS[1] + "%"}, MediaStore.Video.Media.DATE_ADDED + " DESC")) {
                     while (c != null && c.moveToNext()) {
                         Pedido p = new Pedido();
                         p.arquivo = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0));
+                        String caminho = c.getString(6) == null ? "" : c.getString(6);
+                        p.site = caminho.startsWith(Site.pasta(Site.INSTAGRAM)) ? Site.INSTAGRAM : Site.TIKTOK;
                         String nome = c.getString(1) == null ? "" : c.getString(1);
                         Matcher m = NOME_SALVO.matcher(nome);
                         String titulo = nome.replaceAll("\\.mp4$", "");
                         if (m.matches()) {
-                            p.autor = "tiktok".equals(m.group(1)) ? "" : m.group(1);
-                            titulo = m.group(2) != null ? m.group(2) : (p.autor.isEmpty() ? "Vídeo do TikTok" : p.autor);
-                            p.link = "https://www.tiktok.com/@" + (p.autor.isEmpty() ? "_" : p.autor) + "/video/" + m.group(3);
+                            p.autor = p.site.equals(m.group(1)) ? "" : m.group(1);
+                            titulo = m.group(2) != null ? m.group(2)
+                                    : (p.autor.isEmpty() ? "Vídeo do " + Site.nome(p.site) : p.autor);
+                            p.link = Site.linkDoArquivo(p.site, p.autor, m.group(3));
                         }
                         p.chave = titulo; // só para guardar o título até a linha existir
                         p.bytes = c.getLong(3);
@@ -472,7 +518,8 @@ public class MainActivity extends Activity {
         String texto = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (texto == null) texto = intent.getStringExtra(Intent.EXTRA_SUBJECT);
         if (texto == null || acharLinks(texto).isEmpty()) {
-            Toast.makeText(this, "Não achei um link do TikTok no que foi compartilhado.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Não achei um link do TikTok ou do Instagram no que foi compartilhado.",
+                    Toast.LENGTH_LONG).show();
             return;
         }
         lembrarClipe(texto); // se o mesmo link também estiver copiado, não baixa duas vezes
@@ -500,8 +547,8 @@ public class MainActivity extends Activity {
     void colarEBaixar() {
         String texto = lerAreaDeTransferencia();
         if (acharLinks(texto).isEmpty()) {
-            Toast.makeText(this, "Nenhum link do TikTok copiado. No TikTok: Compartilhar > Copiar link.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Nenhum link do TikTok ou do Instagram copiado. No app: Compartilhar > "
+                    + "Copiar link.", Toast.LENGTH_LONG).show();
             return;
         }
         lembrarClipe(texto);
@@ -516,7 +563,7 @@ public class MainActivity extends Activity {
             campo.setText("");
             receberTexto(texto, false);
         } else if (avisar && !texto.trim().isEmpty()) {
-            Toast.makeText(this, "Isso não parece um link do TikTok.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Isso não parece um link do TikTok ou do Instagram.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -524,14 +571,15 @@ public class MainActivity extends Activity {
     int receberTexto(String texto, boolean soVideos) {
         int novos = 0;
         for (String link : acharLinks(texto)) {
-            if (!LINK_VIDEO.matcher(link).lookingAt()) {
+            if (!Site.ehLinkDeVideo(link)) {
                 if (!soVideos) {
                     Pedido p = novaLinha(link);
-                    erro(p, "Não é link de vídeo (perfil, hashtag ou fotos).");
+                    erro(p, Site.ehInstagram(p.site) ? "Não é link de vídeo (perfil ou stories). Use o link de um Reel ou post."
+                            : "Não é link de vídeo (perfil, hashtag ou fotos).");
                 }
                 continue;
             }
-            String chave = chaveDoLink(link);
+            String chave = Site.chave(link);
             if (!pedidos.add(chave)) continue;
             Pedido p = novaLinha(link);
             p.chave = chave;
@@ -546,6 +594,7 @@ public class MainActivity extends Activity {
     Pedido novaLinha(String link) {
         Pedido p = new Pedido();
         p.link = link;
+        p.site = Site.doLink(link);
         lista.addView(linha(p), 0);
         itens.add(0, p);
         atualizarContagem();
@@ -573,18 +622,12 @@ public class MainActivity extends Activity {
     static List<String> acharLinks(String texto) {
         List<String> links = new ArrayList<>();
         if (texto == null) return links;
-        Matcher m = LINK_TIKTOK.matcher(texto);
+        Matcher m = Site.LINK_QUALQUER.matcher(texto);
         while (m.find()) {
             String link = m.group().replaceAll("[.,;:!?)\\]}]+$", "");
             if (!links.contains(link)) links.add(link);
         }
         return links;
-    }
-
-    static String chaveDoLink(String link) {
-        String s = link.split("[?#]", 2)[0];
-        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
-        return s.toLowerCase(Locale.ROOT);
     }
 
     String lerAreaDeTransferencia() {
@@ -605,10 +648,14 @@ public class MainActivity extends Activity {
         if (atual != null || fila.isEmpty()) return;
         atual = fila.poll();
         atual.inicio = SystemClock.uptimeMillis();
+        synchronized (atual.rede) { atual.rede.clear(); }
+        atual.respostas.clear();
+        atual.diag = null;
+        naPagina = atual;
         situacao(atual, "Abrindo o vídeo...", CINZA);
         atual.barra.setVisibility(View.VISIBLE);
         atual.barra.setIndeterminate(true);
-        web.loadUrl(atual.link);
+        web.loadUrl(Site.paginaParaAbrir(atual.link));
         h.removeCallbacks(procurar);
         h.postDelayed(procurar, 2000);
     }
@@ -617,11 +664,19 @@ public class MainActivity extends Activity {
         public void run() {
             final Pedido p = atual;
             if (p == null || p.baixando) return;
-            web.evaluateJavascript(scriptExtrair, new ValueCallback<String>() {
+            web.evaluateJavascript(scriptDe(p), new ValueCallback<String>() {
                 public void onReceiveValue(String valor) { tratar(p, valor); }
             });
         }
     };
+
+    /** O script do site, dentro de uma função que devolve o resultado como texto JSON. */
+    String scriptDe(Pedido p) {
+        String chamada = Site.ehInstagram(p.site)
+                ? "extrair(document, location, " + JSONObject.quote(Site.codigo(p.link)) + ")"
+                : "extrair(document)";
+        return "(function(){\n" + scripts.get(p.site) + "\nreturn JSON.stringify(" + chamada + ");\n})()";
+    }
 
     void tratar(Pedido p, String valor) {
         if (p != atual || p.baixando) return;
@@ -637,6 +692,8 @@ public class MainActivity extends Activity {
         }
 
         String url = web.getUrl() == null ? "" : web.getUrl();
+        p.paginaFinal = url;
+        if (r != null && r.optJSONObject("diag") != null) p.diag = r.optJSONObject("diag");
         if (r == null && url.contains("tiktok.com/login")) {
             terminarComErro(p, "O TikTok pediu login para este vídeo.");
             return;
@@ -644,7 +701,12 @@ public class MainActivity extends Activity {
         if (r != null && r.has("erro")) {
             String e = r.optString("erro");
             int status = r.optInt("status");
-            if ("fotos".equals(e)) terminarComErro(p, "Esse post é de fotos, não de vídeo.");
+            if ("login".equals(e)) terminarComErro(p, logadoNoInstagram()
+                    ? "O Instagram pediu para entrar de novo. Use o menu ⋮ > Entrar no Instagram e tente de novo."
+                    : MSG_LOGIN);
+            else if ("carrossel".equals(e)) terminarComErro(p, "Esse post tem vários vídeos/fotos (carrossel). "
+                    + "Por enquanto o app baixa só posts com um vídeo.");
+            else if ("fotos".equals(e)) terminarComErro(p, "Esse post é de fotos, não de vídeo.");
             else if (status == 10216 || status == 10222) terminarComErro(p, "Vídeo privado: só o dono consegue ver.");
             else if (status == 10204) terminarComErro(p, "O TikTok não liberou este vídeo para esta conexão.");
             else terminarComErro(p, "Vídeo não encontrado: pode ter sido apagado (código " + status + ").");
@@ -657,16 +719,68 @@ public class MainActivity extends Activity {
         }
 
         long passou = SystemClock.uptimeMillis() - p.inicio;
+        if (Site.ehInstagram(p.site) && instagramSemDados(p, passou)) return;
         if (passou > DESISTIR_APOS) {
             terminarComErro(p, "Não consegui achar o vídeo nessa página. Tente de novo mais tarde.");
             return;
         }
         if (passou > MOSTRAR_PAGINA_APOS && !p.paginaVisivel) {
             p.paginaVisivel = true;
-            mostrarPagina("O vídeo está demorando. Se o TikTok mostrar uma verificação ou um botão "
-                    + "aqui embaixo, resolva que o download continua sozinho.");
+            mostrarPagina("O vídeo está demorando. Se o " + Site.nome(p.site) + " mostrar uma verificação "
+                    + "ou um botão aqui embaixo, resolva que o download continua sozinho.");
         }
         h.postDelayed(procurar, 1000);
+    }
+
+    /**
+     * Instagram, quando o script ainda não achou o vídeo nos dados da página. Plano C: usa
+     * um .mp4 inteiro (com som) que a página tenha baixado. Sem isso, depois de um tempo,
+     * explica o que falta (login, ou vídeo e som separados) em vez de esperar 2 minutos.
+     * Devolve true se já resolveu o pedido.
+     */
+    boolean instagramSemDados(Pedido p, long passou) {
+        List<String> inteiros = new ArrayList<>();
+        int pedacos = 0;
+        synchronized (p.rede) {
+            for (String u : p.rede) {
+                String limpo = Site.semPedaco(u);
+                if ("inteiro".equals(Site.tipoDaRede(u))) {
+                    if (!inteiros.contains(limpo)) inteiros.add(limpo);
+                } else {
+                    pedacos++;
+                }
+            }
+        }
+        if (passou > PLANO_C_APOS && !inteiros.isEmpty()) {
+            try {
+                JSONObject r = new JSONObject();
+                r.put("id", Site.codigo(p.link));
+                r.put("urls", new JSONArray(inteiros));
+                esconderPagina();
+                comecarDownload(p, r, p.paginaFinal);
+            } catch (Exception e) {
+                terminarComErro(p, "Não consegui baixar o vídeo: " + e.getMessage());
+            }
+            return true;
+        }
+        if (passou <= MOSTRAR_PAGINA_APOS || p.paginaVisivel) return false;
+        boolean logado = logadoNoInstagram();
+        boolean pedeLogin = p.diag != null && p.diag.optBoolean("pedeLogin");
+        if (!logado && (pedeLogin || pedacos == 0)) {
+            terminarComErro(p, MSG_LOGIN);
+            return true;
+        }
+        if (p.diag != null && p.diag.optBoolean("indisponivel")) {
+            terminarComErro(p, "O Instagram diz que esse vídeo não está disponível: pode ter sido apagado "
+                    + "ou ser de uma conta privada.");
+            return true;
+        }
+        if (pedacos > 0) {
+            terminarComErro(p, "Só achei o vídeo com imagem e som separados, e esta versão do app ainda "
+                    + "não junta os dois. Toque em ⋮ > Copiar detalhes do erro e mande na conversa.");
+            return true;
+        }
+        return false; // logado e sem pistas: mostra a página, como no TikTok
     }
 
     void mostrarPagina(String aviso) {
@@ -683,6 +797,8 @@ public class MainActivity extends Activity {
     }
 
     void terminarComErro(Pedido p, String msg) {
+        p.erroMsg = msg;
+        p.procurouMs = SystemClock.uptimeMillis() - p.inicio;
         h.removeCallbacks(procurar);
         esconderPagina();
         pedidos.remove(p.chave); // deixa tentar de novo
@@ -692,6 +808,7 @@ public class MainActivity extends Activity {
 
     void proximo() {
         atual = null;
+        naPagina = null;
         web.stopLoading();
         web.loadUrl("about:blank");
         processarFila();
@@ -701,6 +818,7 @@ public class MainActivity extends Activity {
 
     void comecarDownload(final Pedido p, JSONObject r, final String pagina) {
         p.baixando = true;
+        p.procurouMs = SystemClock.uptimeMillis() - p.inicio;
         h.removeCallbacks(procurar);
 
         final List<String> urls = new ArrayList<>();
@@ -717,15 +835,16 @@ public class MainActivity extends Activity {
 
         final String agente = web.getSettings().getUserAgentString();
         final String id = r.optString("id");
-        final String nome = nomeDoArquivo(r.optString("autor"), r.optString("titulo"), id);
+        final String nome = Site.nomeDoArquivo(p.site, r.optString("autor"), r.optString("titulo"), id);
         p.autor = r.optString("autor").replaceAll("[^\\w.-]+", "");
         p.qualidade = qualidade(r.optInt("largura"), r.optInt("altura"));
         String desc = r.optString("titulo").trim();
-        p.titulo.setText(desc.isEmpty() ? "Vídeo do TikTok" : desc);
+        p.titulo.setText(desc.isEmpty() ? "Vídeo do " + Site.nome(p.site) : desc);
         carregarCapa(p, r.optString("capa"), agente, pagina);
 
         // A página já fez o trabalho dela; libera o WebView para o próximo da fila.
         atual = null;
+        naPagina = null;
         web.loadUrl("about:blank");
 
         Uri existente = id.isEmpty() ? null : acharJaBaixado(id);
@@ -770,8 +889,10 @@ public class MainActivity extends Activity {
                             return;
                         }
                     } catch (IOException e) {
-                        falha = "sem conexão com o TikTok. Confira a internet.";
+                        anotarResposta(p, e.getClass().getSimpleName());
+                        falha = "sem conexão com o " + Site.nome(p.site) + ". Confira a internet.";
                     } catch (Exception e) {
+                        anotarResposta(p, e.getClass().getSimpleName());
                         falha = "não consegui salvar o vídeo na galeria.";
                     }
                 }
@@ -780,6 +901,7 @@ public class MainActivity extends Activity {
                     public void run() {
                         p.baixando = false;
                         pedidos.remove(p.chave);
+                        p.erroMsg = "Erro: " + msg;
                         erro(p, "Erro: " + msg);
                     }
                 });
@@ -801,20 +923,21 @@ public class MainActivity extends Activity {
         c.setReadTimeout(30_000);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", agente);
-        c.setRequestProperty("Referer", pagina.isEmpty() ? "https://www.tiktok.com/" : pagina);
+        c.setRequestProperty("Referer", pagina.isEmpty() ? Site.referer(p.site) : pagina);
         c.setRequestProperty("Accept", "*/*");
         if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
         try {
             int codigo = c.getResponseCode();
             String tipo = String.valueOf(c.getContentType()).toLowerCase(Locale.ROOT);
-            if (codigo / 100 != 2 || tipo.startsWith("text/") || tipo.contains("json")) return null;
             final long total = c.getContentLengthLong();
+            anotarResposta(p, codigo + " " + tipo + (total > 0 ? " " + megas(total) : ""));
+            if (codigo / 100 != 2 || tipo.startsWith("text/") || tipo.contains("json")) return null;
 
             ContentResolver cr = getContentResolver();
             ContentValues v = new ContentValues();
             v.put(MediaStore.Video.Media.DISPLAY_NAME, nome);
             v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
-            v.put(MediaStore.Video.Media.RELATIVE_PATH, PASTA);
+            v.put(MediaStore.Video.Media.RELATIVE_PATH, Site.pasta(p.site));
             v.put(MediaStore.Video.Media.IS_PENDING, 1);
             Uri uri = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
             if (uri == null) throw new IllegalStateException("galeria recusou o arquivo");
@@ -846,9 +969,16 @@ public class MainActivity extends Activity {
                 }
             }
             p.bytes = feito;
+            if (!ok) anotarResposta(p, "incompleto: " + megas(feito));
             return ok ? uri : null;
         } finally {
             c.disconnect();
+        }
+    }
+
+    static void anotarResposta(Pedido p, String texto) {
+        synchronized (p.respostas) {
+            if (p.respostas.size() < 12) p.respostas.add(texto);
         }
     }
 
@@ -877,7 +1007,7 @@ public class MainActivity extends Activity {
                     c.setConnectTimeout(15_000);
                     c.setReadTimeout(15_000);
                     c.setRequestProperty("User-Agent", agente);
-                    c.setRequestProperty("Referer", pagina.isEmpty() ? "https://www.tiktok.com/" : pagina);
+                    c.setRequestProperty("Referer", pagina.isEmpty() ? Site.referer(p.site) : pagina);
                     if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
                     if (c.getResponseCode() / 100 != 2) return;
                     Bitmap b;
@@ -924,9 +1054,12 @@ public class MainActivity extends Activity {
 
     Uri acharJaBaixado(String id) {
         String[] col = {MediaStore.Video.Media._ID};
+        // "_" é curinga no LIKE e aparece nos códigos do Instagram: vai escapado.
+        String seguro = id.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
         try (Cursor cur = getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, col,
-                MediaStore.Video.Media.DISPLAY_NAME + " LIKE ? AND " + MediaStore.Video.Media.IS_PENDING + "=0",
-                new String[]{"%[" + id + "].mp4"}, null)) {
+                MediaStore.Video.Media.DISPLAY_NAME + " LIKE ? ESCAPE '\\' AND "
+                        + MediaStore.Video.Media.IS_PENDING + "=0",
+                new String[]{"%[" + seguro + "].mp4"}, null)) {
             if (cur != null && cur.moveToFirst()) {
                 return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cur.getLong(0));
             }
@@ -939,16 +1072,6 @@ public class MainActivity extends Activity {
     static int tamanho(JSONObject r, String campo) {
         JSONArray a = r.optJSONArray(campo);
         return a == null ? 0 : a.length();
-    }
-
-    static String nomeDoArquivo(String autor, String titulo, String id) {
-        String t = titulo.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]+", " ").replaceAll("\\s+", " ").trim();
-        if (t.length() > 60) t = t.substring(0, 60).trim();
-        String a = autor.replaceAll("[^\\w.-]+", "").trim();
-        StringBuilder s = new StringBuilder(a.isEmpty() ? "tiktok" : a);
-        if (!t.isEmpty()) s.append(" - ").append(t);
-        s.append(" [").append(id.isEmpty() ? String.valueOf(System.currentTimeMillis()) : id).append("].mp4");
-        return s.toString();
     }
 
     static String qualidade(int largura, int altura) {
@@ -1019,7 +1142,7 @@ public class MainActivity extends Activity {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(i);
         } catch (Exception e) {
-            Toast.makeText(this, "Abra pela galeria, na pasta " + PASTA + ".", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Abra pela galeria, na pasta " + Site.pasta(p.site) + ".", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1056,9 +1179,210 @@ public class MainActivity extends Activity {
             removerLinha(p);
             if (p.chave != null) pedidos.remove(p.chave);
         } catch (Exception e) {
-            Toast.makeText(this, "Não consegui apagar. Apague pela galeria, na pasta " + PASTA + ".",
+            Toast.makeText(this, "Não consegui apagar. Apague pela galeria, na pasta " + Site.pasta(p.site) + ".",
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    /**
+     * Texto curto para colar na conversa quando um download dá erro: o link, onde a página
+     * parou, o que o script achou e o que o servidor respondeu. Sem senha e sem cookies
+     * (dos endereços de vídeo vai só o tipo, sem os parâmetros assinados).
+     */
+    void copiarDetalhes(Pedido p) {
+        StringBuilder s = new StringBuilder("Baixar Vídeos ").append(versao())
+                .append(" · Android ").append(Build.VERSION.RELEASE).append(" · ").append(Build.MODEL).append('\n');
+        s.append("Site: ").append(Site.nome(p.site)).append('\n');
+        s.append("Link: ").append(semParametros(p.link)).append('\n');
+        if (!p.paginaFinal.isEmpty()) s.append("Página parou em: ").append(semParametros(p.paginaFinal)).append('\n');
+        if (Site.ehInstagram(p.site)) {
+            s.append("Logado no Instagram: ").append(logadoNoInstagram() ? "sim" : "não").append('\n');
+        }
+        if (p.procurouMs >= 0) s.append("Tempo procurando: ").append(p.procurouMs / 1000).append(" s\n");
+        s.append("Erro: ").append(p.erroMsg.isEmpty() ? String.valueOf(p.meta.getText()) : p.erroMsg).append('\n');
+        s.append("Script: ").append(p.diag == null ? "não devolveu nada" : p.diag.toString()).append('\n');
+        synchronized (p.rede) {
+            if (!p.rede.isEmpty() || Site.ehInstagram(p.site)) {
+                Map<String, Integer> tipos = new HashMap<>();
+                for (String u : p.rede) {
+                    String t = Site.tipoDaRede(u) + (u.contains("bytestart=") ? "(pedaço)" : "");
+                    tipos.put(t, tipos.containsKey(t) ? tipos.get(t) + 1 : 1);
+                }
+                s.append("Rede (.mp4 vistos): ").append(p.rede.size()).append(' ').append(tipos).append('\n');
+                for (int i = 0; i < Math.min(3, p.rede.size()); i++) {
+                    String tag = Site.vencodeTag(p.rede.get(i));
+                    if (!tag.isEmpty()) s.append("  vencode_tag: ").append(tag).append('\n');
+                }
+            }
+        }
+        synchronized (p.respostas) {
+            if (!p.respostas.isEmpty()) s.append("Download: ").append(TextUtils.join("; ", p.respostas)).append('\n');
+        }
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) return;
+        String texto = s.toString().trim();
+        lembrarClipe(texto); // o app não tenta baixar o link que está dentro do texto
+        cm.setPrimaryClip(ClipData.newPlainText("detalhes do erro", texto));
+        Toast.makeText(this, "Detalhes copiados. Cole na conversa com o Claude.", Toast.LENGTH_LONG).show();
+    }
+
+    static String semParametros(String url) {
+        return url == null ? "" : url.split("[?#]", 2)[0];
+    }
+
+    String versao() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    // ------------------------------------------------------------------ login no Instagram
+
+    void abrirMenuTopo(View ancora) {
+        PopupMenu menu = new PopupMenu(this, ancora);
+        final boolean logado = logadoNoInstagram();
+        menu.getMenu().add(0, 1, 0, logado ? "Entrar no Instagram (você já entrou)" : "Entrar no Instagram");
+        if (logado) menu.getMenu().add(0, 2, 1, "Sair do Instagram");
+        menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            public boolean onMenuItemClick(MenuItem item) {
+                if (item.getItemId() == 1) entrarNoInstagram();
+                else confirmarSair();
+                return true;
+            }
+        });
+        menu.show();
+    }
+
+    /** O Instagram guarda o login no cookie "sessionid". */
+    static boolean logadoNoInstagram() {
+        try {
+            String c = CookieManager.getInstance().getCookie("https://www.instagram.com/");
+            return c != null && Pattern.compile("(^|;\\s*)sessionid=[^;\\s]+").matcher(c).find();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Abre a página oficial de login do Instagram, em tela cheia, num WebView do app. A senha
+     * vai para o Instagram; o app só fica com os cookies (que o WebView guarda), e eles valem
+     * para a página que procura o vídeo. Fecha sozinho quando o login dá certo.
+     */
+    void entrarNoInstagram() {
+        final Dialog d = new Dialog(this, escuro ? android.R.style.Theme_DeviceDefault_NoActionBar
+                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        LinearLayout raiz = new LinearLayout(this);
+        raiz.setOrientation(LinearLayout.VERTICAL);
+        raiz.setBackgroundColor(FUNDO);
+
+        LinearLayout topo = new LinearLayout(this);
+        topo.setGravity(Gravity.CENTER_VERTICAL);
+        topo.setPadding(dp(16), dp(10), dp(8), dp(6));
+        TextView titulo = texto("Entrar no Instagram", 18, TEXTO);
+        titulo.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        topo.addView(titulo, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView fechar = texto("Fechar", 15, TEXTO);
+        fechar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        fechar.setBackground(new RippleDrawable(ColorStateList.valueOf(TOQUE), null, null));
+        topo.addView(fechar);
+        raiz.addView(topo);
+        TextView aviso = texto("Esta é a página oficial do Instagram: a senha vai direto para ele. "
+                + "O app só guarda o login para baixar os vídeos. Pode pedir uma confirmação de "
+                + "segurança no primeiro acesso.", 12, CINZA);
+        aviso.setPadding(dp(16), 0, dp(16), dp(8));
+        raiz.addView(aviso);
+
+        final WebView w = new WebView(this);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
+        w.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest pedido) {
+                String esquema = pedido.getUrl().getScheme();
+                return !"http".equals(esquema) && !"https".equals(esquema);
+            }
+        });
+        raiz.addView(w, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        d.setContentView(raiz);
+
+        // Olha de segundo em segundo: o Instagram troca de tela sem recarregar a página.
+        final Runnable conferir = new Runnable() {
+            public void run() {
+                if (!d.isShowing()) return;
+                String u = w.getUrl() == null ? "" : w.getUrl();
+                boolean emLogin = u.contains("/accounts/login") || u.contains("/challenge")
+                        || u.contains("/two_factor") || u.contains("/auth_platform");
+                if (logadoNoInstagram() && u.contains("instagram.com") && !emLogin) d.dismiss();
+                else h.postDelayed(this, 1000);
+            }
+        };
+        fechar.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { d.dismiss(); }
+        });
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface x) {
+                h.removeCallbacks(conferir);
+                CookieManager.getInstance().flush();
+                w.stopLoading();
+                w.destroy();
+                Toast.makeText(MainActivity.this, logadoNoInstagram()
+                        ? "Pronto: você está no Instagram. Já dá para baixar os Reels."
+                        : "Você não entrou no Instagram.", Toast.LENGTH_LONG).show();
+            }
+        });
+        d.show();
+        w.loadUrl(LOGIN_INSTAGRAM);
+        h.postDelayed(conferir, 1500);
+    }
+
+    void confirmarSair() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Sair do Instagram?")
+                .setMessage("O app esquece o login. Os vídeos já baixados continuam na galeria.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Sair", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) { sairDoInstagram(); }
+                })
+                .show();
+    }
+
+    /** Apaga só os cookies do Instagram (os do TikTok ficam). */
+    void sairDoInstagram() {
+        final CookieManager cm = CookieManager.getInstance();
+        String[] enderecos = {"https://www.instagram.com/", "https://instagram.com/", "https://i.instagram.com/"};
+        String vencido = "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Secure; HttpOnly";
+        for (String base : enderecos) {
+            String c = cm.getCookie(base);
+            if (c == null) continue;
+            for (String par : c.split(";")) {
+                String nome = par.split("=", 2)[0].trim();
+                if (nome.isEmpty()) continue;
+                cm.setCookie(base, nome + vencido + "; Domain=.instagram.com");
+                cm.setCookie(base, nome + vencido);
+            }
+        }
+        cm.flush();
+        WebStorage.getInstance().deleteOrigin("https://www.instagram.com");
+        if (logadoNoInstagram()) {
+            // Não deu para apagar um a um: apaga todos (o TikTok não precisa de login no app).
+            cm.removeAllCookies(new ValueCallback<Boolean>() {
+                public void onReceiveValue(Boolean ok) {
+                    cm.flush();
+                    avisarSaida();
+                }
+            });
+        } else {
+            avisarSaida();
+        }
+    }
+
+    void avisarSaida() {
+        Toast.makeText(this, logadoNoInstagram() ? "Não consegui sair do Instagram." : "Você saiu do Instagram.",
+                Toast.LENGTH_SHORT).show();
     }
 
     // ------------------------------------------------------------------ utilidades

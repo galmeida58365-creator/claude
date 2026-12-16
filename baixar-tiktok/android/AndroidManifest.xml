@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
-        android:label="Baixar TikTok"
+        android:label="Baixar Vídeos"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
@@ -21,8 +21,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Aparece no "Compartilhar" do TikTok (e de outros apps que mandam texto/link). -->
-            <intent-filter android:label="Baixar TikTok">
+            <!-- Aparece no "Compartilhar" do TikTok, do Instagram (e de outros apps que mandam texto/link). -->
+            <intent-filter android:label="Baixar Vídeos">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
