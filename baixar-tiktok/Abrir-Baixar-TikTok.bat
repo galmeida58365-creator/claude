@@ -1,6 +1,8 @@
 @echo off
-rem Abre o Baixar TikTok. Antes, instala/atualiza o yt-dlp (o TikTok muda
-rem sempre, e o yt-dlp atualizado e o que mantem os downloads funcionando).
+rem Abre o Baixar Videos (TikTok e Instagram). Antes, instala/atualiza o
+rem yt-dlp (os sites mudam sempre, e o yt-dlp atualizado e o que mantem os
+rem downloads funcionando) e o imageio-ffmpeg, que traz o ffmpeg usado para
+rem juntar video e som do Instagram.
 cd /d "%~dp0"
 
 set "PY="
@@ -8,8 +10,8 @@ where py >nul 2>nul && set "PY=py"
 if not defined PY where python >nul 2>nul && set "PY=python"
 if not defined PY goto sem_python
 
-echo Atualizando o yt-dlp, um instante...
-%PY% -m pip install --upgrade --quiet --disable-pip-version-check yt-dlp
+echo Atualizando o yt-dlp e o ffmpeg, um instante...
+%PY% -m pip install --upgrade --quiet --disable-pip-version-check yt-dlp imageio-ffmpeg
 if errorlevel 1 (
     echo.
     echo Nao deu para atualizar agora ^(sem internet?^). Abrindo mesmo assim...
