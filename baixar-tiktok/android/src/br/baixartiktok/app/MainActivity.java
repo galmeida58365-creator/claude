@@ -107,6 +107,9 @@ public class MainActivity extends Activity {
     static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     static final Locale BR = new Locale("pt", "BR");
+    // Primeiro abre a página em modo computador, que traz o vídeo em 1080p. Se em 20 s não
+    // achar, tenta no modo celular (versão menor, mas que sempre funcionou).
+    static final long TENTAR_COMPUTADOR_POR = 20_000;
     static final long MOSTRAR_PAGINA_APOS = 15_000;   // ms sem achar o vídeo: mostra a página
     static final long DESISTIR_APOS = 120_000;
     static final int VERMELHO_YT = 0xFFFF0033;        // a barrinha de andamento
@@ -133,12 +136,13 @@ public class MainActivity extends Activity {
     TextView contagem;
     WebView web;
     View vazio;
+    String agenteComputador;
 
     static class Pedido {
         String link, chave, id = "", autor = "", qualidade = "";
         final List<Uri> copias = new ArrayList<>(); // arquivos repetidos do mesmo vídeo
         long inicio, bytes;
-        boolean baixando, paginaVisivel, temCapa, comErro;
+        boolean baixando, paginaVisivel, temCapa, comErro, modoCelular;
         Uri arquivo;
         View linha;
         TextView titulo, meta, duracao;
@@ -296,6 +300,7 @@ public class MainActivity extends Activity {
 
     void configurarWeb() {
         WebSettings s = web.getSettings();
+        agenteComputador = paraComputador(s.getUserAgentString());
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(true); // não sai som do vídeo enquanto procura
@@ -650,6 +655,7 @@ public class MainActivity extends Activity {
         atual = fila.poll();
         atual.inicio = SystemClock.uptimeMillis();
         situacao(atual, "Abrindo o vídeo...", CINZA);
+        usarModo(atual.modoCelular);
         atual.barra.setVisibility(View.VISIBLE);
         atual.barra.setIndeterminate(true);
         web.loadUrl(atual.link);
@@ -682,7 +688,8 @@ public class MainActivity extends Activity {
 
         String url = web.getUrl() == null ? "" : web.getUrl();
         if (r == null && url.contains("tiktok.com/login")) {
-            terminarComErro(p, "O TikTok pediu login para este vídeo.");
+            if (!p.modoCelular) tentarNoCelular(p);
+            else terminarComErro(p, "O TikTok pediu login para este vídeo.");
             return;
         }
         if (r != null && r.has("erro")) {
@@ -701,6 +708,12 @@ public class MainActivity extends Activity {
         }
 
         long passou = SystemClock.uptimeMillis() - p.inicio;
+        if (!p.modoCelular) {
+            // Modo computador: espera sem mostrar a página; não achou, tenta no modo celular.
+            if (passou > TENTAR_COMPUTADOR_POR) tentarNoCelular(p);
+            else h.postDelayed(procurar, 1000);
+            return;
+        }
         if (passou > DESISTIR_APOS) {
             terminarComErro(p, "Não consegui achar o vídeo nessa página. Tente de novo mais tarde.");
             return;
@@ -711,6 +724,36 @@ public class MainActivity extends Activity {
                     + "aqui embaixo, resolva que o download continua sozinho.");
         }
         h.postDelayed(procurar, 1000);
+    }
+
+    void tentarNoCelular(Pedido p) {
+        p.modoCelular = true;
+        p.inicio = SystemClock.uptimeMillis();
+        situacao(p, "Tentando de novo...", CINZA);
+        usarModo(true);
+        web.loadUrl(p.link);
+        h.removeCallbacks(procurar);
+        h.postDelayed(procurar, 2000);
+    }
+
+    /** Modo computador ou celular, como o "Site para computador" do Chrome. */
+    void usarModo(boolean celular) {
+        WebSettings s = web.getSettings();
+        s.setUserAgentString(celular ? null : agenteComputador); // null volta ao normal
+        s.setUseWideViewPort(!celular);
+        s.setLoadWithOverviewMode(!celular);
+    }
+
+    /**
+     * O mesmo navegador do celular, se apresentando como computador (é o que o Chrome faz no
+     * "Site para computador"): troca "(Linux; Android 14; ...; wv)" por "(X11; Linux x86_64)"
+     * e tira "Version/4.0" e "Mobile".
+     */
+    static String paraComputador(String agente) {
+        return agente.replaceFirst("\\([^)]*Android[^)]*\\)", "(X11; Linux x86_64)")
+                .replaceAll("Version/[\\d.]+ ", "")
+                .replace(" Mobile", "")
+                .replace("; wv", "");
     }
 
     void mostrarPagina(String aviso) {
@@ -815,7 +858,10 @@ public class MainActivity extends Activity {
                         Uri uri = baixarArquivo(p, urls.get(i), cookies.get(i), agente, pagina, nome);
                         if (uri != null) {
                             final boolean marca = i >= semMarca;
-                            final long duracao = lerDuracao(uri);
+                            final long[] info = lerInfo(uri);
+                            final long duracao = info[0];
+                            String real = qualidade((int) info[1], (int) info[2]);
+                            if (!real.isEmpty()) p.qualidade = real; // a do arquivo que veio de verdade
                             p.arquivo = uri;
                             h.post(new Runnable() {
                                 public void run() {
@@ -917,16 +963,28 @@ public class MainActivity extends Activity {
         }
     }
 
-    long lerDuracao(Uri uri) {
+    /** Duração (ms), largura e altura do vídeo salvo. -1 / 0 quando não dá para ler. */
+    long[] lerInfo(Uri uri) {
         MediaMetadataRetriever m = new MediaMetadataRetriever();
+        long[] info = {-1, 0, 0};
         try {
             m.setDataSource(this, uri);
-            String d = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-            return d == null ? -1 : Long.parseLong(d);
-        } catch (Exception e) {
-            return -1;
+            info[0] = numero(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION), -1);
+            info[1] = numero(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), 0);
+            info[2] = numero(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT), 0);
+        } catch (Exception ignorado) {
+            // fica sem duração
         } finally {
             try { m.release(); } catch (Exception ignorado) { /* nada */ }
+        }
+        return info;
+    }
+
+    static long numero(String s, long padrao) {
+        try {
+            return s == null ? padrao : Long.parseLong(s.trim());
+        } catch (NumberFormatException e) {
+            return padrao;
         }
     }
 

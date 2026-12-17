@@ -5,8 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSAO_CODIGO=5
-VERSAO_NOME=1.4
+VERSAO_CODIGO=6
+VERSAO_NOME=1.5
 SENHA=baixartiktok   # senha da chave de assinatura em baixar-tiktok.p12
 
 COMUM=../../android
