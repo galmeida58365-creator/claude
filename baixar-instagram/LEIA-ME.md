@@ -1,6 +1,6 @@
 # Baixar Instagram
 
-Baixa **Reels e posts de vídeo do Instagram**. Tem versão para **celular Android** e para **Windows**.
+Baixa do Instagram **Reels, vídeos, fotos e carrosséis** (todas as fotos e vídeos do post). Tem versão para **celular Android** e para **Windows**.
 
 É um app **separado** do Baixar TikTok: cada um tem o seu ícone, a sua lista e a sua pasta. Os dois podem ficar instalados juntos.
 
@@ -24,13 +24,11 @@ Para sair: **⋮ do topo → Sair do Instagram**. Os vídeos já baixados contin
 
 ## Usar
 
-- **Pelo Instagram:** no Reel, toque em **Compartilhar** (o aviãozinho). Na lista de apps (às vezes em **Mais**), escolha **Baixar Instagram**. O app abre e o vídeo baixa sozinho.
+- **Pelo Instagram:** no Reel ou post, toque em **Compartilhar** (o aviãozinho). Na lista de apps (às vezes em **Mais**), escolha **Baixar Instagram**. O app abre e o download começa sozinho.
 - **Copiando o link:** toque em **Compartilhar → Copiar link** e abra o Baixar Instagram. Ele percebe o link copiado e baixa.
 - **Colando:** cole o link no campo ou toque no botão redondo.
 
-Os vídeos ficam na **galeria**, na pasta **Movies/Instagram**, e aparecem na lista **Downloads** do app. Toque num vídeo para assistir. No **⋮** do vídeo (ou segurando o dedo nele) dá para **compartilhar**, **apagar do celular** ou **copiar o link**.
-
-Posts com vários vídeos/fotos (carrossel) ainda não são baixados; posts só de fotos também não.
+Tudo vai para a **galeria**: vídeos na pasta **Movies/Instagram** e fotos em **Pictures/Instagram**. Na lista **Downloads** do app, cada post é uma linha: um carrossel aparece como *"3 fotos e 2 vídeos"*, e os arquivos se chamam `[código] 1.jpg`, `[código] 2.mp4`... na ordem do post. Toque no post para abrir (no carrossel, abre o primeiro item; os outros estão na galeria). No **⋮** (ou segurando o dedo) dá para **compartilhar** (o carrossel inteiro de uma vez), **apagar do celular** ou **copiar o link**. Se algum item do carrossel não baixar, o ⋮ tem **Tentar de novo**: ele baixa só o que faltou.
 
 ## Se der erro no celular
 
@@ -50,7 +48,7 @@ Toque no **⋮ do vídeo com erro → Copiar detalhes do erro** e cole na conver
 2. No Instagram (site ou app), toque em **Compartilhar → Copiar link**.
 3. Pronto: com a opção *"Baixar sozinho quando eu copiar um link do Instagram"* ligada, o vídeo começa a baixar na hora. Também dá para colar o link no campo (Ctrl+V) ou clicar em **Colar e baixar**.
 
-Os vídeos vão para `Downloads\Instagram` (troque em **Trocar pasta**). Clique duas vezes num vídeo da lista para assistir.
+Tudo vai para `Downloads\Instagram` (troque em **Trocar pasta**). Carrossel: cada foto e vídeo vira um arquivo, numerado na ordem do post (`[código] 1.jpg`, `[código] 2.mp4`...). Clique duas vezes num item da lista para abrir.
 
 ## Login pelo Firefox
 
@@ -65,14 +63,16 @@ Tem que ser o **Firefox**: o Chrome e o Edge guardam o login de um jeito que o p
 ## O que ele aceita
 
 - `instagram.com/reel/...`, `instagram.com/reels/...`, `instagram.com/p/...`, `instagram.com/tv/...` e `instagr.am/...`.
-- **Não baixa** perfis, stories nem posts de fotos (de propósito: só vídeos).
+- Vídeos, fotos e carrosséis (fotos e vídeos misturados).
+- **Não baixa** perfis inteiros nem stories.
 
 ## Qualidade
 
-- **Computador:** na melhor qualidade, o Instagram manda o vídeo e o som separados. O programa baixa os dois e junta num `.mp4` só, com o ffmpeg que o `.bat` instala.
-- **Celular:** o app baixa a versão com som junto que o Instagram oferece (normalmente 720p ou 1080p).
+- **Fotos:** a maior versão que o Instagram oferece (normalmente 1080 ou 1440 pixels de largura), em `.jpg`.
+- **Vídeos no computador:** na melhor qualidade, o Instagram manda o vídeo e o som separados. O programa baixa os dois e junta num `.mp4` só, com o ffmpeg que o `.bat` instala.
+- **Vídeos no celular:** o app baixa a versão com som junto que o Instagram oferece (normalmente 720p ou 1080p).
 
-Nenhum dos dois melhora um vídeo que foi postado em baixa resolução.
+Nenhum dos dois melhora o que foi postado em baixa resolução.
 
 ## Se der erro no computador
 
@@ -83,7 +83,7 @@ Nenhum dos dois melhora um vídeo que foi postado em baixa resolução.
 
 ## Uso responsável
 
-Baixe vídeos públicos ou seus, para assistir offline ou guardar. Para repostar o vídeo de outra pessoa, peça autorização e dê o crédito: os vídeos têm direitos autorais de quem criou.
+Baixe posts públicos ou seus, para ver offline ou guardar. Para repostar o post de outra pessoa, peça autorização e dê o crédito: fotos e vídeos têm direitos autorais de quem criou.
 
 ## Gerar o APK de novo
 

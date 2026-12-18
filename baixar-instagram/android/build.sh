@@ -5,8 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSAO_CODIGO=1
-VERSAO_NOME=1.0
+VERSAO_CODIGO=2
+VERSAO_NOME=1.1
 
 # Assina com a mesma chave do Baixar TikTok (apps diferentes podem ter a mesma chave).
 # A chave não vai para o repositório: a cópia está no backup do Google Drive

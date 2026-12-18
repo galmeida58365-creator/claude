@@ -1,8 +1,9 @@
 """Baixar Instagram
 
-Cole o link de um Reel ou post de vídeo do Instagram e ele é baixado sozinho,
-na melhor qualidade disponível. Também dá para só copiar o link
-(Compartilhar > Copiar link) que o programa percebe e baixa.
+Cole o link de um Reel ou post do Instagram e ele é baixado sozinho, na melhor
+qualidade disponível: vídeo, foto ou carrossel (todas as fotos e vídeos do
+post). Também dá para só copiar o link (Compartilhar > Copiar link) que o
+programa percebe e baixa.
 
 Usa o yt-dlp (https://github.com/yt-dlp/yt-dlp) para falar com o Instagram e
 o ffmpeg do pacote imageio-ffmpeg para juntar vídeo e som, que na melhor
@@ -13,6 +14,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -58,8 +60,11 @@ LINK_INSTAGRAM = re.compile(
 FORMATO = "bv*+ba/b"
 FORMATO_SEM_FFMPEG = "b"
 ORDEM_FORMATOS = ["res", "vcodec:h264", "acodec:aac", "br"]
-# O "title" é só "Video by fulano"; a legenda fica em "description".
-NOME_ARQUIVO = "%(channel,uploader_id|instagram)s - %(description,title).70B [%(id)s].%(ext)s"
+# O "title" é só "Video by fulano"; a legenda fica em "description". Num
+# carrossel, cada item ganha a posição depois do código: "[código] 2.jpg".
+NOME_ARQUIVO = "%(channel,uploader_id|instagram)s - %(description,title).70B [%(id)s]%(item& {}|)s.%(ext)s"
+EXTENSOES_FOTO = {"image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png",
+                  "image/webp": "webp", "image/heic": "heic", "image/heif": "heif"}
 
 LOGIN_OPCOES = {"nenhum": "Nenhum", "firefox": "Firefox"}
 
@@ -113,7 +118,7 @@ def traduzir_erro(erro, com_login=False):
     if "private" in minusculo:
         return "Vídeo privado: só o dono (e quem ele aprovou) consegue ver."
     if "there is no video" in minusculo or "no video formats" in minusculo:
-        return "Esse post é de fotos, não de vídeo."
+        return "Não achei foto nem vídeo nesse post."
     if ("login" in minusculo or "log in" in minusculo or "logged-in" in minusculo
             or "cookies" in minusculo or "18 years" in minusculo):
         if not com_login:
@@ -166,25 +171,78 @@ def opcoes_de_formato(login):
     return opcoes
 
 
-def baixar_video(link, pasta, avisar, login="nenhum"):
-    """Baixa um vídeo e devolve o caminho do arquivo.
+def melhor_foto(item):
+    """A maior versão da foto (o yt-dlp põe as fotos do post em "thumbnails")."""
+    fotos = [t for t in item.get("thumbnails") or [] if t.get("url")]
+    if not fotos:
+        return None
+    return max(fotos, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))
 
-    avisar(texto) recebe o andamento ("Baixando 42%"...). Roda fora da tela,
-    numa thread própria. login: "nenhum" ou "firefox".
+
+def eh_video(item):
+    return any(f.get("vcodec") != "none" for f in item.get("formats") or [])
+
+
+def baixar_foto(ydl, item):
+    """Baixa a foto de um item e devolve o caminho do arquivo."""
+    foto = melhor_foto(item)
+    if not foto:
+        raise ErroAmigavel("Não achei a foto nesse post.")
+    for ext in sorted(set(EXTENSOES_FOTO.values())):  # já baixada antes?
+        existente = Path(ydl.prepare_filename({**item, "ext": ext}))
+        if existente.exists():
+            return existente
+    pedido = yt_dlp.networking.Request(foto["url"], headers={
+        "Referer": "https://www.instagram.com/", "Accept": "image/jpeg,image/*;q=0.8"})
+    with ydl.urlopen(pedido) as resposta:
+        tipo = (resposta.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        ext = EXTENSOES_FOTO.get(tipo) or yt_dlp.utils.determine_ext(foto["url"], "jpg")
+        if ext not in EXTENSOES_FOTO.values():
+            ext = "jpg"
+        caminho = Path(ydl.prepare_filename({**item, "ext": ext}))
+        parcial = caminho.with_name(caminho.name + ".part")
+        with open(parcial, "wb") as arquivo:
+            shutil.copyfileobj(resposta, arquivo)
+    parcial.replace(caminho)
+    return caminho
+
+
+def resumo(fotos, videos, info_video=None):
+    """"Foto", "Vídeo · 1080p", "3 fotos e 2 vídeos"..."""
+    if fotos + videos == 1:
+        if fotos:
+            return "Foto"
+        q = qualidade(info_video or {})
+        return f"Vídeo · {q}" if q else "Vídeo"
+    partes = []
+    if fotos:
+        partes.append("1 foto" if fotos == 1 else f"{fotos} fotos")
+    if videos:
+        partes.append("1 vídeo" if videos == 1 else f"{videos} vídeos")
+    return " e ".join(partes)
+
+
+def baixar_post(link, pasta, avisar, login="nenhum"):
+    """Baixa tudo do post: o vídeo, a foto, ou cada item do carrossel.
+
+    Devolve (arquivos, info, resumo). avisar(texto) recebe o andamento
+    ("Baixando 2 de 5 · 42%"...). Roda fora da tela, numa thread própria.
+    login: "nenhum" ou "firefox".
     """
     formato = opcoes_de_formato(login)
     com_login = "cookiesfrombrowser" in formato
+    parte = [""]  # "2 de 5 · " enquanto baixa um carrossel
 
     def andamento(d):
         if d.get("status") == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
             feito = d.get("downloaded_bytes") or 0
             if total:
-                avisar(f"Baixando {min(feito * 100 // total, 99)}%")
+                avisar(f"Baixando {parte[0]}{min(feito * 100 // total, 99)}%")
             else:
-                avisar(f"Baixando {feito / 1_048_576:.1f} MB")
+                avisar(f"Baixando {parte[0]}{feito / 1_048_576:.1f} MB")
         elif d.get("status") == "finished":
-            avisar("Finalizando...")
+            avisar(f"Finalizando {parte[0]}".rstrip(" ·") + "...")
 
     opcoes = {
         **formato,
@@ -192,6 +250,7 @@ def baixar_video(link, pasta, avisar, login="nenhum"):
         "windowsfilenames": True,
         "noplaylist": True,
         "overwrites": False,
+        "ignore_no_formats_error": True,  # post de foto: sem vídeo não é erro
         "retries": 5,
         "fragment_retries": 5,
         "socket_timeout": 30,
@@ -202,32 +261,60 @@ def baixar_video(link, pasta, avisar, login="nenhum"):
         "progress_hooks": [andamento],
     }
 
+    achou = LINK_INSTAGRAM.match(link)
+    codigo = achou.group("codigo") if achou else None
     Path(pasta).mkdir(parents=True, exist_ok=True)
     with yt_dlp.YoutubeDL(opcoes) as ydl:
-        avisar("Procurando o vídeo...")
+        avisar("Procurando o post...")
         try:
             info = ydl.extract_info(link, download=False)
         except yt_dlp.utils.DownloadError as erro:
             raise ErroAmigavel(traduzir_erro(erro, com_login)) from erro
 
-        if info.get("_type") in ("playlist", "multi_video") or "entries" in info:
-            raise ErroAmigavel("Esse post tem vários vídeos/fotos (carrossel). "
-                               "Por enquanto o programa baixa só posts com um vídeo.")
-        if info.get("vcodec") == "none" or not info.get("formats"):
-            raise ErroAmigavel("Esse post é de fotos, não de vídeo.")
+        entradas = list(info.get("entries") or []) if "entries" in info else [info]
+        entradas = [e for e in entradas if e]
+        if not entradas:
+            raise ErroAmigavel("Não achei foto nem vídeo nesse post.")
 
-        avisar(f"Baixando ({qualidade(info)})..." if qualidade(info) else "Baixando...")
-        try:
-            info = ydl.process_ie_result(info, download=True)
-        except yt_dlp.utils.DownloadError as erro:
-            raise ErroAmigavel(traduzir_erro(erro, com_login)) from erro
+        arquivos, falhas = [], []
+        fotos = videos = 0
+        info_video = None
+        for n, entrada in enumerate(entradas, 1):
+            item = dict(entrada)
+            item["id"] = codigo or item.get("id") or info.get("id")
+            if len(entradas) > 1:
+                item["item"] = n
+                parte[0] = f"{n} de {len(entradas)} · "
+            try:
+                if eh_video(item):
+                    avisar(f"Baixando {parte[0]}".rstrip(" ·") + "...")
+                    feito = ydl.process_ie_result(item, download=True)
+                    baixados = feito.get("requested_downloads") or [{}]
+                    arquivos.append(Path(baixados[-1].get("filepath") or ydl.prepare_filename(feito)))
+                    videos += 1
+                    info_video = feito
+                elif melhor_foto(item):
+                    avisar(f"Baixando {parte[0]}foto".strip() + "...")
+                    arquivos.append(baixar_foto(ydl, item))
+                    fotos += 1
+                else:
+                    falhas.append("Não achei foto nem vídeo nesse post.")
+            except ErroAmigavel as erro:
+                falhas.append(str(erro))
+            except yt_dlp.utils.DownloadError as erro:
+                falhas.append(traduzir_erro(erro, com_login))
+            except Exception as erro:  # um item ruim não perde os outros
+                falhas.append(traduzir_erro(erro, com_login))
 
-        baixados = info.get("requested_downloads") or [{}]
-        caminho = baixados[-1].get("filepath") or ydl.prepare_filename(info)
-        return Path(caminho), info
+        if not arquivos:
+            raise ErroAmigavel(falhas[0] if falhas else "Não consegui baixar nada desse post.")
+        texto = resumo(fotos, videos, info_video)
+        if falhas:
+            texto += f" · faltou {len(falhas)}: {falhas[0]}"
+        return arquivos, info, texto
 
 
-def titulo_do_video(info, caminho):
+def titulo_do_post(info, caminho):
     """O que mostrar na lista: a legenda (o "title" é só "Video by fulano")."""
     legenda = (info.get("description") or "").strip().split("\n", 1)[0].strip()
     dono = info.get("channel") or info.get("uploader_id") or ""
@@ -301,7 +388,7 @@ class App:
         corpo = ttk.Frame(r, padding=14)
         corpo.pack(fill="both", expand=True)
 
-        ttk.Label(corpo, text="Cole o link do Reel ou do vídeo do Instagram:",
+        ttk.Label(corpo, text="Cole o link do Reel ou do post do Instagram (vídeo, foto ou carrossel):",
                   font=("Segoe UI", 11)).pack(anchor="w")
 
         linha = ttk.Frame(corpo)
@@ -332,7 +419,7 @@ class App:
         caixa.pack(fill="both", expand=True)
         colunas = ("video", "situacao")
         self.lista = ttk.Treeview(caixa, columns=colunas, show="headings", selectmode="browse", height=6)
-        self.lista.heading("video", text="Vídeo")
+        self.lista.heading("video", text="Post")
         self.lista.heading("situacao", text="Situação")
         self.lista.column("video", width=430, anchor="w")
         self.lista.column("situacao", width=220, anchor="w")
@@ -351,7 +438,7 @@ class App:
         ttk.Button(rodape, text="Abrir pasta", command=self.abrir_pasta).pack(side="right")
         ttk.Button(rodape, text="Trocar pasta", command=self.trocar_pasta).pack(side="right", padx=6)
 
-        ttk.Label(corpo, text="Dica: clique duas vezes num vídeo baixado para assistir.",
+        ttk.Label(corpo, text="Dica: clique duas vezes num item baixado para abrir (no carrossel, abre o primeiro).",
                   foreground="#777").pack(anchor="w", pady=(6, 0))
         self.campo.focus_set()
 
@@ -413,13 +500,13 @@ class App:
                 self.recados.put(("erro", item, "Falta instalar o yt-dlp", chave))
                 continue
             try:
-                caminho, info = baixar_video(
+                arquivos, info, texto = baixar_post(
                     link, self.pasta.get(),
                     lambda texto, item=item: self.recados.put(("andamento", item, texto, None)),
                     login=self.login_escolhido(),
                 )
-                titulo = titulo_do_video(info, caminho)
-                self.recados.put(("ok", item, (titulo, caminho, qualidade(info)), chave))
+                titulo = titulo_do_post(info, arquivos[0])
+                self.recados.put(("ok", item, (titulo, arquivos[0], texto), chave))
             except ErroAmigavel as erro:
                 self.recados.put(("erro", item, str(erro), chave))
             except Exception as erro:  # nunca deixar a fila parar
@@ -435,9 +522,9 @@ class App:
                 if tipo == "andamento":
                     self.lista.item(item, values=(video, dado))
                 elif tipo == "ok":
-                    titulo, caminho, resolucao = dado
+                    titulo, caminho, texto = dado
                     self.arquivos[item] = caminho
-                    situacao = f"Baixado ✓ ({resolucao})" if resolucao else "Baixado ✓"
+                    situacao = f"Baixado ✓ ({texto})" if texto else "Baixado ✓"
                     self.lista.item(item, values=(titulo, situacao), tags=("ok",))
                 else:
                     self.ja_pedidos.discard(chave)  # deixa tentar de novo

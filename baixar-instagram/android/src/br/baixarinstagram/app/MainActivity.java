@@ -80,13 +80,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Baixar Instagram: recebe o link de um Reel ou post de vídeo do Instagram (pelo
- * "Compartilhar", colando ou copiando) e salva o vídeo na galeria, em Movies/Instagram.
+ * Baixar Instagram: recebe o link de um Reel ou post do Instagram (pelo "Compartilhar",
+ * colando ou copiando) e salva na galeria: vídeos em Movies/Instagram e fotos em
+ * Pictures/Instagram. Carrossel: baixa todos os itens, e a lista mostra o post numa linha só.
  * É um app separado do Baixar TikTok, feito a partir dele (mesma tela e mesma fila).
  *
  * Como funciona: o post é aberto num WebView, como num navegador comum. O
- * assets/extrair-instagram.js lê da própria página os endereços do vídeo, e o app baixa o
- * melhor deles. Plano C: o app anota os .mp4 que a página pede (Instagram.java). Se o
+ * assets/extrair-instagram.js lê da própria página os itens do post (fotos e vídeos), e o
+ * app baixa a melhor versão de cada um. Plano C: o app anota os .mp4 que a página pede (Instagram.java). Se o
  * Instagram mostrar alguma verificação, a página aparece na tela para a pessoa resolver.
  *
  * Muitos vídeos só abrem com login. O menu ⋮ do topo abre a página oficial de login do
@@ -97,11 +98,8 @@ import java.util.regex.Pattern;
  */
 public class MainActivity extends Activity {
 
-    // "autor - título [id].mp4", o nome que o app dá aos arquivos. No Instagram o id é o
-    // código do post, que pode ter "-".
-    static final Pattern NOME_SALVO = Pattern.compile("^(.*?)(?: - (.*))? \\[([\\w-]+)\\]\\.mp4$");
     static final String MSG_LOGIN = "O Instagram pediu login. Entre no Instagram pelo menu ⋮ "
-            + "(no alto da tela) para baixar este vídeo.";
+            + "(no alto da tela) para baixar este post.";
     static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     static final Locale BR = new Locale("pt", "BR");
@@ -135,7 +133,11 @@ public class MainActivity extends Activity {
         String link, chave, autor = "", qualidade = "";
         long inicio, bytes;
         boolean baixando, paginaVisivel, temCapa, comErro;
-        Uri arquivo;
+        Uri arquivo;                                         // o primeiro item do post
+        final List<Uri> arquivos = new ArrayList<>();        // todos (carrossel: vários)
+        final List<String> mimes = new ArrayList<>();
+        int faltaram;                                        // itens do carrossel que não baixaram
+        volatile String parte = "";                          // "2 de 5 · " enquanto baixa
         View linha;
         TextView titulo, meta, duracao;
         ImageView capa;
@@ -296,9 +298,9 @@ public class MainActivity extends Activity {
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setPadding(0, dp(16), 0, dp(6));
         v.addView(t);
-        TextView d = texto("Copie o link de um Reel do Instagram e volte aqui. O download começa "
-                + "sozinho e o vídeo vai para a galeria. Muitos Reels pedem login: use o ⋮ do topo "
-                + "para entrar no Instagram.", 14, CINZA);
+        TextView d = texto("Copie o link de um Reel ou post do Instagram (vídeo, foto ou carrossel) e "
+                + "volte aqui. O download começa sozinho e tudo vai para a galeria. Muitos posts pedem "
+                + "login: use o ⋮ do topo para entrar no Instagram.", 14, CINZA);
         d.setGravity(Gravity.CENTER_HORIZONTAL);
         v.addView(d);
         return v;
@@ -415,7 +417,7 @@ public class MainActivity extends Activity {
             m.add(0, 1, 0, "Compartilhar");
             m.add(0, 2, 1, "Apagar do celular");
         }
-        if (p.comErro && Instagram.ehLinkDeVideo(p.link)) {
+        if ((p.comErro || p.faltaram > 0) && Instagram.ehLinkDeVideo(p.link)) {
             m.add(0, 3, 0, "Tentar de novo");
         }
         if (p.comErro) m.add(0, 6, 4, "Copiar detalhes do erro");
@@ -440,53 +442,97 @@ public class MainActivity extends Activity {
         menu.show();
     }
 
-    // ------------------------------------------------------------------ vídeos já salvos
+    // ------------------------------------------------------------------ posts já salvos
 
-    /** Mostra na lista os vídeos que o app já salvou na galeria. */
+    /** Um arquivo que o app salvou na galeria. */
+    static class Salvo {
+        Uri uri;
+        String nome = "", mime = "";
+        long bytes, data, duracao;
+        int largura, altura;
+    }
+
+    /** Lê os arquivos de uma pasta do app na galeria (vídeos ou fotos). */
+    List<Salvo> lerPasta(Uri colecao, String pasta, boolean video) {
+        List<Salvo> lidos = new ArrayList<>();
+        List<String> col = new ArrayList<>();
+        col.add(MediaStore.MediaColumns._ID);
+        col.add(MediaStore.MediaColumns.DISPLAY_NAME);
+        col.add(MediaStore.MediaColumns.SIZE);
+        col.add(MediaStore.MediaColumns.WIDTH);
+        col.add(MediaStore.MediaColumns.HEIGHT);
+        col.add(MediaStore.MediaColumns.DATE_ADDED);
+        col.add(MediaStore.MediaColumns.MIME_TYPE);
+        if (video) col.add(MediaStore.Video.Media.DURATION);
+        try (Cursor c = getContentResolver().query(colecao, col.toArray(new String[0]),
+                MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + MediaStore.MediaColumns.IS_PENDING + "=0",
+                new String[]{pasta + "%"}, null)) {
+            while (c != null && c.moveToNext()) {
+                Salvo a = new Salvo();
+                a.uri = ContentUris.withAppendedId(colecao, c.getLong(0));
+                a.nome = c.getString(1) == null ? "" : c.getString(1);
+                a.bytes = c.getLong(2);
+                a.largura = c.getInt(3);
+                a.altura = c.getInt(4);
+                a.data = c.getLong(5);
+                a.mime = c.getString(6) == null ? (video ? "video/mp4" : "image/jpeg") : c.getString(6);
+                if (video) a.duracao = c.getLong(7);
+                lidos.add(a);
+            }
+        } catch (Exception ignorado) {
+            // sem acesso à galeria: fica sem esses
+        }
+        return lidos;
+    }
+
+    /** Mostra na lista os posts que o app já salvou na galeria (um carrossel vira uma linha só). */
     void carregarSalvos() {
         new Thread(new Runnable() {
             public void run() {
-                final List<Pedido> salvos = new ArrayList<>();
-                String[] col = {MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
-                        MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE,
-                        MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT};
-                try (Cursor c = getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, col,
-                        MediaStore.Video.Media.RELATIVE_PATH + " LIKE ? AND "
-                                + MediaStore.Video.Media.IS_PENDING + "=0",
-                        new String[]{Instagram.PASTA + "%"}, MediaStore.Video.Media.DATE_ADDED + " DESC")) {
-                    while (c != null && c.moveToNext()) {
-                        Pedido p = new Pedido();
-                        p.arquivo = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0));
-                        String nome = c.getString(1) == null ? "" : c.getString(1);
-                        Matcher m = NOME_SALVO.matcher(nome);
-                        String titulo = nome.replaceAll("\\.mp4$", "");
-                        if (m.matches()) {
-                            p.autor = "instagram".equals(m.group(1)) ? "" : m.group(1);
-                            titulo = m.group(2) != null ? m.group(2)
-                                    : (p.autor.isEmpty() ? "Vídeo do Instagram" : p.autor);
-                            p.link = Instagram.linkDoCodigo(m.group(3));
-                        }
-                        p.chave = titulo; // só para guardar o título até a linha existir
-                        p.bytes = c.getLong(3);
-                        p.qualidade = qualidade(c.getInt(4), c.getInt(5));
-                        p.inicio = c.getLong(2); // duração em ms
-                        salvos.add(p);
-                    }
-                } catch (Exception ignorado) {
-                    // sem acesso à galeria: a lista começa vazia
+                List<Salvo> todos = lerPasta(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, Instagram.PASTA_VIDEOS, true);
+                todos.addAll(lerPasta(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Instagram.PASTA_FOTOS, false));
+                // Junta pelo código do post; dentro do post, na ordem do carrossel.
+                final Map<String, List<Salvo>> grupos = new java.util.LinkedHashMap<>();
+                final Map<String, Long> recente = new HashMap<>();
+                for (Salvo a : todos) {
+                    Matcher m = Instagram.NOME_SALVO.matcher(a.nome);
+                    String chave = m.matches() ? m.group(3) : "arquivo:" + a.uri;
+                    if (!grupos.containsKey(chave)) grupos.put(chave, new ArrayList<Salvo>());
+                    grupos.get(chave).add(a);
+                    recente.put(chave, Math.max(a.data, recente.containsKey(chave) ? recente.get(chave) : 0L));
                 }
+                final List<String> ordem = new ArrayList<>(grupos.keySet());
+                java.util.Collections.sort(ordem, new java.util.Comparator<String>() {
+                    public int compare(String x, String y) { return Long.compare(recente.get(y), recente.get(x)); }
+                });
                 h.post(new Runnable() {
                     public void run() {
-                        for (Pedido p : salvos) {
-                            String titulo = p.chave;
-                            long duracao = p.inicio;
-                            p.chave = null;
-                            p.inicio = 0;
+                        for (String chave : ordem) {
+                            List<Salvo> post = grupos.get(chave);
+                            java.util.Collections.sort(post, new java.util.Comparator<Salvo>() {
+                                public int compare(Salvo x, Salvo y) { return Integer.compare(posicao(x), posicao(y)); }
+                            });
+                            Pedido p = new Pedido();
+                            String titulo = post.get(0).nome.replaceAll("\\.\\w+$", "");
+                            Matcher m = Instagram.NOME_SALVO.matcher(post.get(0).nome);
+                            if (m.matches()) {
+                                p.autor = "instagram".equals(m.group(1)) ? "" : m.group(1);
+                                titulo = m.group(2) != null ? m.group(2)
+                                        : (p.autor.isEmpty() ? "Post do Instagram" : p.autor);
+                                p.link = Instagram.linkDoCodigo(m.group(3));
+                            }
+                            for (Salvo a : post) {
+                                p.arquivos.add(a.uri);
+                                p.mimes.add(a.mime);
+                                p.bytes += a.bytes;
+                            }
+                            p.arquivo = p.arquivos.get(0);
+                            p.qualidade = qualidade(post.get(0).largura, post.get(0).altura);
                             View v = linha(p);
                             lista.addView(v);
                             itens.add(p);
                             p.titulo.setText(titulo);
-                            mostrarPronto(p, duracao);
+                            mostrarPronto(p, post.size() == 1 ? post.get(0).duracao : -1);
                             carregarMiniatura(p);
                         }
                         atualizarContagem();
@@ -494,6 +540,11 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    static int posicao(Salvo a) {
+        Matcher m = Instagram.NOME_SALVO.matcher(a.nome);
+        return m.matches() && m.group(4) != null ? Integer.parseInt(m.group(4)) : 0;
     }
 
     // ------------------------------------------------------------------ receber links
@@ -545,7 +596,7 @@ public class MainActivity extends Activity {
         }
         lembrarClipe(texto);
         if (receberTexto(texto, false) == 0) {
-            Toast.makeText(this, "Esse vídeo já está na lista.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Esse post já está na lista.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -605,7 +656,7 @@ public class MainActivity extends Activity {
     void atualizarContagem() {
         int n = 0;
         for (Pedido p : itens) if (p.arquivo != null) n++;
-        contagem.setText(n == 0 ? "" : n == 1 ? "1 vídeo" : n + " vídeos");
+        contagem.setText(n == 0 ? "" : n == 1 ? "1 post" : n + " posts");
         vazio.setVisibility(itens.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
@@ -642,7 +693,7 @@ public class MainActivity extends Activity {
         atual.respostas.clear();
         atual.diag = null;
         naPagina = atual;
-        situacao(atual, "Abrindo o vídeo...", CINZA);
+        situacao(atual, "Abrindo o post...", CINZA);
         atual.barra.setVisibility(View.VISIBLE);
         atual.barra.setIndeterminate(true);
         web.loadUrl(Instagram.paginaParaAbrir(atual.link));
@@ -687,13 +738,10 @@ public class MainActivity extends Activity {
             if ("login".equals(e)) terminarComErro(p, logadoNoInstagram()
                     ? "O Instagram pediu para entrar de novo. Use o menu ⋮ > Entrar no Instagram e tente de novo."
                     : MSG_LOGIN);
-            else if ("carrossel".equals(e)) terminarComErro(p, "Esse post tem vários vídeos/fotos (carrossel). "
-                    + "Por enquanto o app baixa só posts com um vídeo.");
-            else if ("fotos".equals(e)) terminarComErro(p, "Esse post é de fotos, não de vídeo.");
             else terminarComErro(p, "Não consegui baixar esse post (" + e + ").");
             return;
         }
-        if (r != null && (tamanho(r, "urls") > 0 || tamanho(r, "marca") > 0)) {
+        if (r != null && tamanho(r, "itens") > 0) {
             esconderPagina();
             comecarDownload(p, r, url);
             return;
@@ -702,12 +750,12 @@ public class MainActivity extends Activity {
         long passou = SystemClock.uptimeMillis() - p.inicio;
         if (semDados(p, passou)) return;
         if (passou > DESISTIR_APOS) {
-            terminarComErro(p, "Não consegui achar o vídeo nessa página. Tente de novo mais tarde.");
+            terminarComErro(p, "Não consegui achar o post nessa página. Tente de novo mais tarde.");
             return;
         }
         if (passou > MOSTRAR_PAGINA_APOS && !p.paginaVisivel) {
             p.paginaVisivel = true;
-            mostrarPagina("O vídeo está demorando. Se o Instagram mostrar uma verificação "
+            mostrarPagina("O post está demorando. Se o Instagram mostrar uma verificação "
                     + "ou um botão aqui embaixo, resolva que o download continua sozinho.");
         }
         h.postDelayed(procurar, 1000);
@@ -734,9 +782,12 @@ public class MainActivity extends Activity {
         }
         if (passou > PLANO_C_APOS && !inteiros.isEmpty()) {
             try {
+                JSONObject item = new JSONObject();
+                item.put("tipo", "video");
+                item.put("urls", new JSONArray(inteiros));
                 JSONObject r = new JSONObject();
                 r.put("id", Instagram.codigo(p.link));
-                r.put("urls", new JSONArray(inteiros));
+                r.put("itens", new JSONArray().put(item));
                 esconderPagina();
                 comecarDownload(p, r, p.paginaFinal);
             } catch (Exception e) {
@@ -752,7 +803,7 @@ public class MainActivity extends Activity {
             return true;
         }
         if (p.diag != null && p.diag.optBoolean("indisponivel")) {
-            terminarComErro(p, "O Instagram diz que esse vídeo não está disponível: pode ter sido apagado "
+            terminarComErro(p, "O Instagram diz que esse post não está disponível: pode ter sido apagado "
                     + "ou ser de uma conta privada.");
             return true;
         }
@@ -797,30 +848,45 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ baixar
 
+    /** Um item do post para baixar: tipo, endereços (do melhor para o pior) e posição. */
+    static class Tarefa {
+        boolean foto;
+        int numero;                                          // 0 = post de um item só
+        final List<String> urls = new ArrayList<>();
+        final List<String> cookies = new ArrayList<>();
+    }
+
     void comecarDownload(final Pedido p, JSONObject r, final String pagina) {
         p.baixando = true;
         p.procurouMs = SystemClock.uptimeMillis() - p.inicio;
         h.removeCallbacks(procurar);
 
-        final List<String> urls = new ArrayList<>();
-        final List<String> cookies = new ArrayList<>();
-        JSONArray boas = r.optJSONArray("urls");
-        JSONArray comMarca = r.optJSONArray("marca");
-        if (boas == null) boas = new JSONArray();
-        if (comMarca == null) comMarca = new JSONArray();
-        final int semMarca = boas.length();
-        for (int i = 0; i < boas.length(); i++) urls.add(boas.optString(i));
-        for (int i = 0; i < comMarca.length(); i++) urls.add(comMarca.optString(i));
+        final List<Tarefa> tarefas = new ArrayList<>();
+        JSONArray lista = r.optJSONArray("itens");
         CookieManager cm = CookieManager.getInstance();
-        for (String u : urls) cookies.add(cm.getCookie(u));
+        for (int i = 0; lista != null && i < lista.length(); i++) {
+            JSONObject it = lista.optJSONObject(i);
+            JSONArray urls = it == null ? null : it.optJSONArray("urls");
+            if (urls == null || urls.length() == 0) continue;
+            Tarefa t = new Tarefa();
+            t.foto = "foto".equals(it.optString("tipo"));
+            t.numero = lista.length() > 1 ? i + 1 : 0;
+            for (int j = 0; j < urls.length(); j++) {
+                t.urls.add(urls.optString(j));
+                t.cookies.add(cm.getCookie(urls.optString(j)));
+            }
+            tarefas.add(t);
+        }
+        JSONObject primeiro = lista == null ? null : lista.optJSONObject(0);
 
         final String agente = web.getSettings().getUserAgentString();
         final String id = r.optString("id");
-        final String nome = Instagram.nomeDoArquivo(r.optString("autor"), r.optString("titulo"), id);
-        p.autor = r.optString("autor").replaceAll("[^\\w.-]+", "");
-        p.qualidade = qualidade(r.optInt("largura"), r.optInt("altura"));
-        String desc = r.optString("titulo").trim();
-        p.titulo.setText(desc.isEmpty() ? "Vídeo do Instagram" : desc);
+        final String autor = r.optString("autor");
+        final String legenda = r.optString("titulo");
+        p.autor = autor.replaceAll("[^\\w.-]+", "");
+        p.qualidade = primeiro == null ? "" : qualidade(primeiro.optInt("largura"), primeiro.optInt("altura"));
+        String desc = legenda.trim();
+        p.titulo.setText(desc.isEmpty() ? "Post do Instagram" : desc);
         carregarCapa(p, r.optString("capa"), agente, pagina);
 
         // A página já fez o trabalho dela; libera o WebView para o próximo da fila.
@@ -828,62 +894,79 @@ public class MainActivity extends Activity {
         naPagina = null;
         web.loadUrl("about:blank");
 
-        Uri existente = id.isEmpty() ? null : acharJaBaixado(id);
-        if (existente != null) {
-            // Já está na galeria: tira a linha antiga e deixa esta, no topo.
-            for (Pedido outro : new ArrayList<>(itens)) {
-                if (outro != p && existente.equals(outro.arquivo)) removerLinha(outro);
-            }
-            p.arquivo = existente;
-            p.baixando = false;
-            mostrarPronto(p, -1);
-            if (!p.temCapa) carregarMiniatura(p);
-            Toast.makeText(this, "Esse vídeo já estava salvo", Toast.LENGTH_SHORT).show();
-            atualizarContagem();
-            processarFila();
-            return;
-        }
-
-        situacao(p, "Baixando" + (p.qualidade.isEmpty() ? "" : " · " + p.qualidade), CINZA);
+        situacao(p, "Baixando" + (tarefas.size() > 1 ? " " + tarefas.size() + " itens" : "")
+                + (p.qualidade.isEmpty() ? "" : " · " + p.qualidade), CINZA);
         new Thread(new Runnable() {
             public void run() {
-                String falha = "não consegui baixar o arquivo do vídeo.";
-                for (int i = 0; i < urls.size(); i++) {
-                    try {
-                        Uri uri = baixarArquivo(p, urls.get(i), cookies.get(i), agente, pagina, nome);
-                        if (uri != null) {
-                            final boolean marca = i >= semMarca;
-                            final long duracao = lerDuracao(uri);
-                            p.arquivo = uri;
-                            h.post(new Runnable() {
-                                public void run() {
-                                    p.baixando = false;
-                                    mostrarPronto(p, duracao);
-                                    if (marca) situacao(p, p.meta.getText() + "\nSó achei a versão com marca d'água", CINZA);
-                                    if (!p.temCapa) carregarMiniatura(p);
-                                    atualizarContagem();
-                                    Toast.makeText(MainActivity.this, "Vídeo salvo na galeria",
-                                            Toast.LENGTH_SHORT).show();
-                                }
-                            });
-                            fimDoDownload();
-                            return;
+                final List<Salvo> salvos = new ArrayList<>();
+                int jaTinha = 0;
+                String falha = "não consegui baixar o arquivo.";
+                for (int k = 0; k < tarefas.size(); k++) {
+                    Tarefa t = tarefas.get(k);
+                    p.parte = tarefas.size() > 1 ? (k + 1) + " de " + tarefas.size() + " · " : "";
+                    Salvo existente = id.isEmpty() ? null : acharJaBaixado(id, t.numero);
+                    if (existente != null) {
+                        salvos.add(existente);
+                        jaTinha++;
+                        continue;
+                    }
+                    for (int i = 0; i < t.urls.size(); i++) {
+                        try {
+                            Salvo s = baixarArquivo(p, t.urls.get(i), t.cookies.get(i), agente, pagina,
+                                    autor, legenda, id, t.numero, t.foto);
+                            if (s != null) {
+                                salvos.add(s);
+                                break;
+                            }
+                        } catch (IOException e) {
+                            anotarResposta(p, e.getClass().getSimpleName());
+                            falha = "sem conexão com o Instagram. Confira a internet.";
+                        } catch (Exception e) {
+                            anotarResposta(p, e.getClass().getSimpleName());
+                            falha = "não consegui salvar na galeria.";
                         }
-                    } catch (IOException e) {
-                        anotarResposta(p, e.getClass().getSimpleName());
-                        falha = "sem conexão com o Instagram. Confira a internet.";
-                    } catch (Exception e) {
-                        anotarResposta(p, e.getClass().getSimpleName());
-                        falha = "não consegui salvar o vídeo na galeria.";
                     }
                 }
+                p.parte = "";
+                final int faltaram = tarefas.size() - salvos.size();
+                final boolean tudoJaTinha = !salvos.isEmpty() && jaTinha == salvos.size();
+                final long duracao = salvos.size() == 1 && salvos.get(0).mime.startsWith("video/")
+                        ? lerDuracao(salvos.get(0).uri) : -1;
                 final String msg = falha;
                 h.post(new Runnable() {
                     public void run() {
                         p.baixando = false;
-                        pedidos.remove(p.chave);
-                        p.erroMsg = "Erro: " + msg;
-                        erro(p, "Erro: " + msg);
+                        if (salvos.isEmpty()) {
+                            pedidos.remove(p.chave);
+                            p.erroMsg = "Erro: " + msg;
+                            erro(p, "Erro: " + msg);
+                            return;
+                        }
+                        p.arquivos.clear();
+                        p.mimes.clear();
+                        p.bytes = 0;
+                        for (Salvo s : salvos) {
+                            p.arquivos.add(s.uri);
+                            p.mimes.add(s.mime);
+                            p.bytes += s.bytes;
+                        }
+                        p.arquivo = p.arquivos.get(0);
+                        p.faltaram = faltaram;
+                        if (faltaram > 0) pedidos.remove(p.chave); // deixa tentar de novo
+                        // O mesmo post já estava na lista (de antes): fica só esta linha, no topo.
+                        for (Pedido outro : new ArrayList<>(itens)) {
+                            if (outro == p) continue;
+                            for (Uri u : outro.arquivos) {
+                                if (p.arquivos.contains(u)) { removerLinha(outro); break; }
+                            }
+                        }
+                        mostrarPronto(p, duracao);
+                        if (!p.temCapa) carregarMiniatura(p);
+                        atualizarContagem();
+                        String oQue = Instagram.resumo(contar(p, true), contar(p, false));
+                        Toast.makeText(MainActivity.this, tudoJaTinha ? "Esse post já estava salvo"
+                                : oQue + (p.arquivos.size() > 1 ? " salvos" : oQue.equals("Foto") ? " salva" : " salvo")
+                                + " na galeria", Toast.LENGTH_SHORT).show();
                     }
                 });
                 fimDoDownload();
@@ -892,20 +975,29 @@ public class MainActivity extends Activity {
         processarFila();
     }
 
+    static int contar(Pedido p, boolean fotos) {
+        int n = 0;
+        for (String m : p.mimes) if (m.startsWith("image/") == fotos) n++;
+        return n;
+    }
+
     void fimDoDownload() {
         h.post(new Runnable() { public void run() { processarFila(); } });
     }
 
-    /** Baixa de um endereço direto para a galeria. Devolve null se esse endereço não serviu. */
-    Uri baixarArquivo(final Pedido p, String endereco, String cookie, String agente, String pagina,
-                      String nome) throws IOException {
+    /**
+     * Baixa de um endereço direto para a galeria: vídeo em Movies/Instagram, foto em
+     * Pictures/Instagram. Devolve null se esse endereço não serviu.
+     */
+    Salvo baixarArquivo(final Pedido p, String endereco, String cookie, String agente, String pagina,
+                        String autor, String legenda, String id, int numero, boolean foto) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(endereco).openConnection();
         c.setConnectTimeout(20_000);
         c.setReadTimeout(30_000);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", agente);
         c.setRequestProperty("Referer", pagina.isEmpty() ? Instagram.REFERER : pagina);
-        c.setRequestProperty("Accept", "*/*");
+        c.setRequestProperty("Accept", foto ? "image/jpeg,image/*;q=0.8" : "*/*");
         if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
         try {
             int codigo = c.getResponseCode();
@@ -913,14 +1005,19 @@ public class MainActivity extends Activity {
             final long total = c.getContentLengthLong();
             anotarResposta(p, codigo + " " + tipo + (total > 0 ? " " + megas(total) : ""));
             if (codigo / 100 != 2 || tipo.startsWith("text/") || tipo.contains("json")) return null;
+            if (foto ? tipo.startsWith("video/") : tipo.startsWith("image/")) return null;
 
+            String ext = Instagram.extensao(tipo, endereco, foto);
+            String mime = Instagram.mime(ext);
+            Uri colecao = foto ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
             ContentResolver cr = getContentResolver();
             ContentValues v = new ContentValues();
-            v.put(MediaStore.Video.Media.DISPLAY_NAME, nome);
-            v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
-            v.put(MediaStore.Video.Media.RELATIVE_PATH, Instagram.PASTA);
-            v.put(MediaStore.Video.Media.IS_PENDING, 1);
-            Uri uri = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, Instagram.nomeDoArquivo(autor, legenda, id, numero, ext));
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, foto ? Instagram.PASTA_FOTOS : Instagram.PASTA_VIDEOS);
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = cr.insert(colecao, v);
             if (uri == null) throw new IllegalStateException("galeria recusou o arquivo");
 
             long feito = 0;
@@ -939,19 +1036,25 @@ public class MainActivity extends Activity {
                         h.post(new Runnable() { public void run() { andamento(p, f, total); } });
                     }
                 }
-                ok = feito > 20_000 && (total <= 0 || feito >= total);
+                ok = feito > (foto ? 1_000 : 20_000) && (total <= 0 || feito >= total);
             } finally {
                 if (ok) {
                     ContentValues fim = new ContentValues();
-                    fim.put(MediaStore.Video.Media.IS_PENDING, 0);
+                    fim.put(MediaStore.MediaColumns.IS_PENDING, 0);
                     cr.update(uri, fim, null, null);
                 } else {
                     cr.delete(uri, null, null);
                 }
             }
-            p.bytes = feito;
-            if (!ok) anotarResposta(p, "incompleto: " + megas(feito));
-            return ok ? uri : null;
+            if (!ok) {
+                anotarResposta(p, "incompleto: " + megas(feito));
+                return null;
+            }
+            Salvo s = new Salvo();
+            s.uri = uri;
+            s.mime = mime;
+            s.bytes = feito;
+            return s;
         } finally {
             c.disconnect();
         }
@@ -1033,19 +1136,28 @@ public class MainActivity extends Activity {
         });
     }
 
-    Uri acharJaBaixado(String id) {
-        String[] col = {MediaStore.Video.Media._ID};
+    /** O item já está na galeria? Procura "[codigo].ext" ou "[codigo] N.ext" nas duas pastas. */
+    Salvo acharJaBaixado(String id, int numero) {
         // "_" é curinga no LIKE e aparece nos códigos do Instagram: vai escapado.
         String seguro = id.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-        try (Cursor cur = getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, col,
-                MediaStore.Video.Media.DISPLAY_NAME + " LIKE ? ESCAPE '\\' AND "
-                        + MediaStore.Video.Media.IS_PENDING + "=0",
-                new String[]{"%[" + seguro + "].mp4"}, null)) {
-            if (cur != null && cur.moveToFirst()) {
-                return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cur.getLong(0));
+        String padrao = "%[" + seguro + "]" + (numero > 0 ? " " + numero : "") + ".%";
+        Uri[] colecoes = {MediaStore.Video.Media.EXTERNAL_CONTENT_URI, MediaStore.Images.Media.EXTERNAL_CONTENT_URI};
+        String[] col = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE};
+        for (Uri colecao : colecoes) {
+            try (Cursor cur = getContentResolver().query(colecao, col,
+                    MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? ESCAPE '\\' AND "
+                            + MediaStore.MediaColumns.IS_PENDING + "=0",
+                    new String[]{padrao}, null)) {
+                if (cur != null && cur.moveToFirst()) {
+                    Salvo s = new Salvo();
+                    s.uri = ContentUris.withAppendedId(colecao, cur.getLong(0));
+                    s.mime = cur.getString(1) == null ? "" : cur.getString(1);
+                    s.bytes = cur.getLong(2);
+                    return s;
+                }
+            } catch (Exception ignorado) {
+                // sem acesso: baixa de novo
             }
-        } catch (Exception ignorado) {
-            // sem acesso: baixa de novo
         }
         return null;
     }
@@ -1073,29 +1185,44 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ estado das linhas
 
     void andamento(Pedido p, long feito, long total) {
-        String q = p.qualidade.isEmpty() ? "" : " · " + p.qualidade;
+        String q = p.qualidade.isEmpty() || !p.parte.isEmpty() ? "" : " · " + p.qualidade;
         if (total > 0) {
             int pct = (int) Math.min(99, feito * 100 / total);
             p.barra.setIndeterminate(false);
             p.barra.setProgress(pct);
-            situacao(p, "Baixando " + pct + "%" + q + " · " + megas(total), CINZA);
+            situacao(p, "Baixando " + p.parte + pct + "%" + q + " · " + megas(total), CINZA);
         } else {
-            situacao(p, "Baixando " + megas(feito) + q, CINZA);
+            situacao(p, "Baixando " + p.parte + megas(feito) + q, CINZA);
         }
     }
 
-    /** Detalhes de um vídeo salvo: "@autor · 1080p · 8,4 MB", e a duração na miniatura. */
+    /**
+     * Detalhes de um post salvo: "@autor · 1080p · 8,4 MB" (vídeo), "@autor · Foto · 1,2 MB"
+     * ou "@autor · 3 fotos e 2 vídeos · 20 MB" (carrossel). Na miniatura: a duração do vídeo
+     * ou quantos itens o carrossel tem.
+     */
     void mostrarPronto(Pedido p, long duracaoMs) {
         p.comErro = false;
         p.barra.setVisibility(View.GONE);
+        int fotos = contar(p, true), videos = contar(p, false);
         StringBuilder s = new StringBuilder();
         if (!p.autor.isEmpty()) s.append('@').append(p.autor);
-        if (!p.qualidade.isEmpty()) s.append(s.length() > 0 ? " · " : "").append(p.qualidade);
+        String tipo = fotos + videos > 1 || fotos == 1 ? Instagram.resumo(fotos, videos) : p.qualidade;
+        if (!tipo.isEmpty()) s.append(s.length() > 0 ? " · " : "").append(tipo);
         if (p.bytes > 0) s.append(s.length() > 0 ? " · " : "").append(megas(p.bytes));
+        if (p.faltaram > 0) {
+            s.append("\nFaltou baixar ").append(p.faltaram == 1 ? "1 item" : p.faltaram + " itens")
+                    .append(": ⋮ > Tentar de novo");
+        }
         situacao(p, s.length() > 0 ? s.toString() : "Salvo na galeria", CINZA);
-        if (duracaoMs > 0) {
+        if (fotos + videos > 1) {
+            p.duracao.setText((fotos + videos) + " itens");
+            p.duracao.setVisibility(View.VISIBLE);
+        } else if (duracaoMs > 0) {
             p.duracao.setText(tempo(duracaoMs));
             p.duracao.setVisibility(View.VISIBLE);
+        } else {
+            p.duracao.setVisibility(View.GONE);
         }
     }
 
@@ -1119,20 +1246,29 @@ public class MainActivity extends Activity {
         }
         try {
             Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(p.arquivo, "video/mp4");
+            i.setDataAndType(p.arquivo, p.mimes.isEmpty() ? "video/mp4" : p.mimes.get(0));
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(i);
         } catch (Exception e) {
-            Toast.makeText(this, "Abra pela galeria, na pasta " + Instagram.PASTA + ".", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Abra pela galeria, na pasta Instagram.", Toast.LENGTH_LONG).show();
         }
     }
 
     void compartilhar(Pedido p) {
-        Intent i = new Intent(Intent.ACTION_SEND);
-        i.setType("video/mp4");
-        i.putExtra(Intent.EXTRA_STREAM, p.arquivo);
+        int fotos = contar(p, true), videos = contar(p, false);
+        String tipo = videos == 0 ? "image/*" : fotos == 0 ? "video/*" : "*/*";
+        Intent i;
+        if (p.arquivos.size() > 1) {
+            i = new Intent(Intent.ACTION_SEND_MULTIPLE);
+            i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(p.arquivos));
+        } else {
+            i = new Intent(Intent.ACTION_SEND);
+            i.putExtra(Intent.EXTRA_STREAM, p.arquivo);
+            if (!p.mimes.isEmpty()) tipo = p.mimes.get(0);
+        }
+        i.setType(tipo);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(i, "Compartilhar vídeo"));
+        startActivity(Intent.createChooser(i, "Compartilhar"));
     }
 
     void copiarLink(Pedido p) {
@@ -1145,8 +1281,9 @@ public class MainActivity extends Activity {
 
     void confirmarApagar(final Pedido p) {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Apagar este vídeo?")
-                .setMessage("Ele sai da lista e da galeria do celular.")
+                .setTitle(p.arquivos.size() > 1 ? "Apagar este post?" : "Apagar do celular?")
+                .setMessage(p.arquivos.size() > 1 ? "Os " + p.arquivos.size() + " itens saem da lista e da galeria do celular."
+                        : "Sai da lista e da galeria do celular.")
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Apagar", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) { apagar(p); }
@@ -1156,11 +1293,11 @@ public class MainActivity extends Activity {
 
     void apagar(Pedido p) {
         try {
-            getContentResolver().delete(p.arquivo, null, null);
+            for (Uri u : p.arquivos) getContentResolver().delete(u, null, null);
             removerLinha(p);
             if (p.chave != null) pedidos.remove(p.chave);
         } catch (Exception e) {
-            Toast.makeText(this, "Não consegui apagar. Apague pela galeria, na pasta " + Instagram.PASTA + ".",
+            Toast.makeText(this, "Não consegui apagar. Apague pela galeria, na pasta Instagram.",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -1267,7 +1404,7 @@ public class MainActivity extends Activity {
         topo.addView(fechar);
         raiz.addView(topo);
         TextView aviso = texto("Esta é a página oficial do Instagram: a senha vai direto para ele. "
-                + "O app só guarda o login para baixar os vídeos. Pode pedir uma confirmação de "
+                + "O app só guarda o login para baixar fotos e vídeos. Pode pedir uma confirmação de "
                 + "segurança no primeiro acesso.", 12, CINZA);
         aviso.setPadding(dp(16), 0, dp(16), dp(8));
         raiz.addView(aviso);
@@ -1308,7 +1445,7 @@ public class MainActivity extends Activity {
                 w.stopLoading();
                 w.destroy();
                 Toast.makeText(MainActivity.this, logadoNoInstagram()
-                        ? "Pronto: você está no Instagram. Já dá para baixar os Reels."
+                        ? "Pronto: você está no Instagram. Já dá para baixar os posts."
                         : "Você não entrou no Instagram.", Toast.LENGTH_LONG).show();
             }
         });
@@ -1320,7 +1457,7 @@ public class MainActivity extends Activity {
     void confirmarSair() {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Sair do Instagram?")
-                .setMessage("O app esquece o login. Os vídeos já baixados continuam na galeria.")
+                .setMessage("O app esquece o login. O que já foi baixado continua na galeria.")
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Sair", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) { sairDoInstagram(); }
