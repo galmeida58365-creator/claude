@@ -224,6 +224,14 @@
   .chave.ligada { background: var(--acento); }
   .chave.ligada::after { transform: translateX(20px); }
 
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { height: 36px; padding: 0 13px; border-radius: 99px; background: var(--sup2); border: 1px solid var(--borda);
+    font-size: 13.5px; color: var(--texto); }
+  .chips button.salvo::after { content: " ✓"; color: var(--verde); font-weight: 700; }
+  .chips button.sel { background: linear-gradient(180deg, #5a97ff, var(--acento2)); border-color: transparent; }
+  .chips button.sel.salvo::after { color: #fff; }
+  .codigo-grande { font-size: 40px; font-weight: 700; text-align: center; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+  .codigo-info { text-align: center; color: var(--apagado); font-size: 13px; margin-top: -6px; }
   .rodape { text-align: center; color: #5b6374; font-size: 12px; margin-top: 22px; }
 
   .recado { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; z-index: 20;
@@ -428,6 +436,7 @@
   <div>
     <h3>Infravermelho (LG, Samsung e HTV)</h3>
     <div class="cartao"><div class="item"><div class="rot" id="ir-texto">—<small id="ir-sub"></small></div></div></div>
+    <button class="botao" id="abrir-ajustar" style="width:100%;margin-top:12px">Ajustar botões do HTV (Infra)</button>
   </div>
   <div>
   <h3>HTV pelo Wi‑Fi</h3>
@@ -459,6 +468,30 @@
   <p class="aviso" style="margin-top:0"><b>Infravermelho:</b> aponte a parte de cima do celular para a TV, sem nada na frente. Só funciona em celular com emissor infravermelho (Xiaomi, Redmi, POCO e alguns outros).</p>
   <p class="aviso"><b>Wi‑Fi:</b> o celular e o HTV precisam estar no <b>mesmo Wi‑Fi</b>. Se o app antigo do HTV estiver aberto, feche ele. O IP do HTV aparece no próprio aparelho, em Configurações › Rede.</p>
   <p class="rodape" id="versao">Controle Remoto · sem anúncios</p>
+</section>
+
+<section class="janela" id="janela-ajustar" aria-label="Ajustar botões do HTV">
+  <div class="alca"></div>
+  <h2>Ajustar botões do HTV</h2>
+  <p class="sub">Para o modo Infra. Abra uma tela qualquer no HTV, aponte o celular para ele, escolha o botão e toque em <b>Testar o próximo</b> até o HTV fazer a coisa certa. Aí toque em <b>Salvar</b>.</p>
+  <div class="chips" id="ajustar-botoes"></div>
+  <div class="cartao" style="margin-top:14px">
+    <div class="item" style="flex-direction:column;align-items:stretch;gap:12px;padding:16px">
+      <div class="codigo-grande" id="ajustar-codigo">0x00</div>
+      <div class="codigo-info" id="ajustar-info">—</div>
+      <div class="fila">
+        <button class="botao" id="ajustar-menos" aria-label="Código anterior" style="width:56px"><svg><use href="#i-menos"/></svg></button>
+        <button class="botao" id="ajustar-testar" style="flex:1">Testar este</button>
+        <button class="botao" id="ajustar-mais" aria-label="Código seguinte" style="width:56px"><svg><use href="#i-mais"/></svg></button>
+      </div>
+      <button class="botao" id="ajustar-proximo" style="width:100%">Testar o próximo</button>
+    </div>
+  </div>
+  <div class="fila" style="margin-top:12px">
+    <button class="botao primario" id="ajustar-salvar" style="flex:1">Salvar</button>
+    <button class="botao" id="ajustar-padrao">Voltar ao padrão</button>
+  </div>
+  <p class="aviso">O código de desligar (0x0A) é pulado. Algum código pode abrir outra tela no HTV: é só voltar e continuar. Botão sem código vai pelo Wi‑Fi quando o HTV está conectado.</p>
 </section>
 
 <div class="recado" id="recado"></div>
@@ -537,15 +570,16 @@
     },
     /*
      * HTV por infravermelho: NEC estendido, endereço 80 FF (banco público Flipper-IRDB,
-     * Cable_Boxes/Starcom/Starcom_9947_HD.ir). O Liga/desliga (0x0A) já foi testado numa HTV 8;
-     * os outros vêm do mesmo controle e podem variar, principalmente Início, Voltar e Menu.
+     * Cable_Boxes/Starcom/Starcom_9947_HD.ir). Na HTV 8 o Liga/desliga (0x0A) funciona, mas o
+     * Menu do Starcom (0x1A) faz "voltar" e o volume (0x44/0x45) não faz nada: esses ficam sem
+     * código e vão pelo Wi-Fi até o usuário achar o certo em "Ajustar botões do HTV".
      */
     htv: {
       nome: "HTV", endereco: [0x80, 0xFF], inicio: [9000, 4500],
       teclas: {
-        ligar: 0x0A, mudo: 0x0D, menu: 0x1A, info: 0x0B, inicio: 0x1C, voltar: 0x40,
+        ligar: 0x0A, mudo: 0x0D, info: 0x0B, inicio: 0x1C, voltar: 0x40,
         cima: 0x00, baixo: 0x01, esquerda: 0x03, direita: 0x02, ok: 0x1F,
-        volMais: 0x44, volMenos: 0x45, canalMais: 0x4B, canalMenos: 0x4C,
+        canalMais: 0x4B, canalMenos: 0x4C,
         play: 0x46, recuar: 0x5E, avancar: 0x4A, midiaAnt: 0x1D, midiaProx: 0x0E,
         n0: 0x10, n1: 0x11, n2: 0x12, n3: 0x13, n4: 0x14, n5: 0x15, n6: 0x16, n7: 0x17, n8: 0x18, n9: 0x19,
       },
@@ -555,14 +589,23 @@
   const temEmissor = (() => { try { return !!N.temEmissor(); } catch (e) { return false; } })();
 
   /** Sinal infravermelho: durações em microssegundos (aceso, apagado, aceso, ...). */
-  function padraoIR(tv, acao) {
-    const t = TVS[tv], cmd = t.teclas[acao];
-    if (cmd === undefined) return null;
+  /** Código IR de uma ação: o que o usuário salvou em "Ajustar botões" vale mais que o padrão. */
+  function codigoIr(tv, acao) {
+    const meus = tv === "htv" && preferencias.irHtv;
+    if (meus && meus[acao] !== undefined) return meus[acao];
+    return TVS[tv].teclas[acao];
+  }
+  function padraoCodigo(tv, cmd) {
+    const t = TVS[tv];
     const bytes = [t.endereco[0], t.endereco[1], cmd, (~cmd) & 0xFF];
     const p = [t.inicio[0], t.inicio[1]];
     for (const b of bytes) for (let i = 0; i < 8; i++) p.push(560, (b >> i) & 1 ? 1690 : 560);
     p.push(560);
     return p;
+  }
+  function padraoIR(tv, acao) {
+    const cmd = codigoIr(tv, acao);
+    return cmd === undefined ? null : padraoCodigo(tv, cmd);
   }
 
   // Abas: casa, lg, samsung, htv. O HTV vai pelo Wi-Fi ("rede") ou por infravermelho ("ir").
@@ -579,6 +622,11 @@
       return k !== undefined && N.tecla(k, 0);
     }
     if (!usaIr(ap)) return false;
+    // HTV no modo Infra: botão ainda sem código infravermelho vai pelo Wi-Fi, se estiver conectado.
+    if (ap === "htv" && codigoIr("htv", acao) === undefined) {
+      const k = TECLAS_HTV[acao];
+      return k !== undefined && estado.online && N.tecla(k, 0);
+    }
     const p = padraoIR(ap, acao);
     return !!(p && temEmissor && N.transmitir(FREQUENCIA_IR, p.join(",")));
   }
@@ -590,6 +638,8 @@
     if (ap === "htv" && viaHtv === "rede") {
       recado("Nenhum HTV conectado no Wi‑Fi ainda");
       if (!estado.procurando) N.buscar();
+    } else if (ap === "htv" && codigoIr("htv", acao) === undefined && TECLAS_HTV[acao] !== undefined) {
+      recado("Sem código Infra para esse botão: conecte o Wi‑Fi ou use ⚙ Ajustar botões");
     } else if (!temEmissor) recado("Este celular não tem infravermelho");
     else recado((NOMES[ap] || "Este aparelho") + " não tem essa tecla");
   }
@@ -813,6 +863,68 @@
   $("#opcao-vibrar").onclick = () => { preferencias.vibrar = !preferencias.vibrar; salvarPreferencias(); vibrar(); desenharAjustes(); };
   $("#opcao-volume").onclick = () => { N.usarVolumeDoCelular(!N.volumeDoCelular()); vibrar(); desenharAjustes(); };
   try { $("#versao").textContent = "Controle Remoto " + N.versao() + " · sem anúncios"; } catch (e) {}
+
+  // ---------- ajustar botões do HTV (Infra) ----------
+  const BOTOES_AJUSTE = [
+    ["menu", "Menu"], ["volMais", "Volume +"], ["volMenos", "Volume −"], ["mudo", "Mudo"],
+    ["inicio", "Início"], ["voltar", "Voltar"], ["ok", "OK"], ["cima", "Cima"], ["baixo", "Baixo"],
+    ["esquerda", "Esquerda"], ["direita", "Direita"], ["play", "Play/Pausa"], ["recuar", "Voltar vídeo"],
+    ["avancar", "Avançar vídeo"], ["midiaAnt", "Anterior"], ["midiaProx", "Próximo"], ["ligar", "Liga/desliga"],
+  ];
+  const DESLIGAR_HTV = 0x0A;
+  let ajuste = { acao: "menu", codigo: 0 };
+  const hex = (n) => "0x" + n.toString(16).toUpperCase().padStart(2, "0");
+
+  function desenharAjuste() {
+    const meus = preferencias.irHtv || {};
+    const box = $("#ajustar-botoes");
+    box.innerHTML = "";
+    BOTOES_AJUSTE.forEach(([acao, nome]) => {
+      const b = document.createElement("button");
+      b.textContent = nome;
+      b.className = (acao === ajuste.acao ? "sel " : "") + (meus[acao] !== undefined ? "salvo" : "");
+      b.onclick = () => { vibrar(); escolherAjuste(acao); };
+      box.appendChild(b);
+    });
+    $("#ajustar-codigo").textContent = hex(ajuste.codigo);
+    const atual = codigoIr("htv", ajuste.acao);
+    const nome = BOTOES_AJUSTE.find((x) => x[0] === ajuste.acao)[1];
+    $("#ajustar-info").textContent = atual === undefined
+      ? nome + ": ainda sem código (vai pelo Wi‑Fi)"
+      : nome + ": usando " + hex(atual) + (meus[ajuste.acao] !== undefined ? " (salvo por você)" : " (padrão)");
+    $("#ajustar-salvar").textContent = "Salvar em " + nome;
+  }
+  function escolherAjuste(acao) {
+    const atual = codigoIr("htv", acao);
+    ajuste = { acao, codigo: atual === undefined ? 0 : atual };
+    desenharAjuste();
+  }
+  function passo(d) {
+    let c = ajuste.codigo;
+    do { c = (c + d + 256) % 256; } while (c === DESLIGAR_HTV && ajuste.acao !== "ligar");
+    ajuste.codigo = c;
+    desenharAjuste();
+  }
+  function testarCodigo() {
+    vibrar(true);
+    if (!temEmissor) { recado("Este celular não tem infravermelho"); return; }
+    N.transmitir(FREQUENCIA_IR, padraoCodigo("htv", ajuste.codigo).join(","));
+  }
+  $("#abrir-ajustar").onclick = () => { vibrar(); abrir("janela-ajustar"); escolherAjuste(ajuste.acao); };
+  $("#ajustar-menos").onclick = () => { vibrar(); passo(-1); };
+  $("#ajustar-mais").onclick = () => { vibrar(); passo(1); };
+  $("#ajustar-testar").onclick = testarCodigo;
+  $("#ajustar-proximo").onclick = () => { passo(1); testarCodigo(); };
+  $("#ajustar-salvar").onclick = () => {
+    preferencias.irHtv = Object.assign({}, preferencias.irHtv, { [ajuste.acao]: ajuste.codigo });
+    salvarPreferencias(); vibrar(true);
+    recado("Salvo: " + BOTOES_AJUSTE.find((x) => x[0] === ajuste.acao)[1] + " = " + hex(ajuste.codigo));
+    desenharAjuste();
+  };
+  $("#ajustar-padrao").onclick = () => {
+    if (preferencias.irHtv) { delete preferencias.irHtv[ajuste.acao]; salvarPreferencias(); }
+    vibrar(); escolherAjuste(ajuste.acao); recado("Voltou ao padrão");
+  };
 
   // ---------- estado da conexão ----------
   /** [classe, texto] do estado de um aparelho. */

@@ -22,8 +22,12 @@ Em todas as abas: modo Deslizar, segurar para repetir, vibração e os botões d
 | Samsung | Samsung32 | `07 07` | `02` (= `E0E040BF`) |
 | HTV | NEC estendido | `80 FF` | `0A` |
 
-Todos a 38 kHz. Os do HTV vêm do banco público Flipper-IRDB (`Cable_Boxes/Starcom/Starcom_9947_HD.ir`); o Liga/desliga já foi testado
-numa HTV 8 por outra pessoa, os outros botões são do mesmo controle e podem variar (principalmente Início, Voltar e Menu).
+Todos a 38 kHz. Os do HTV vêm do banco público Flipper-IRDB (`Cable_Boxes/Starcom/Starcom_9947_HD.ir`). Na HTV 8 o Liga/desliga
+funciona, mas o Menu desse controle fazia "voltar" e o volume não funcionava: esses ficaram sem código.
+
+**Botão sem código no modo Infra vai pelo Wi‑Fi** (se o HTV estiver conectado). Para achar o código certo:
+⚙ Ajustes › **Ajustar botões do HTV (Infra)** → escolha o botão → "Testar o próximo" até o HTV responder → Salvar.
+O código de desligar (0x0A) é pulado na busca. Os códigos salvos ficam no celular.
 
 ## HTV pelo Wi‑Fi (protocolo tirado do APK original `com.mobile.hcontrol` 1.0.3)
 UDP. O celular escuta na porta **5555** e manda para o HTV na **6666**. Pacotes de 1024 bytes, inteiros big-endian:
