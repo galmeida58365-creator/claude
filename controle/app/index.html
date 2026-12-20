@@ -571,13 +571,14 @@
     /*
      * HTV por infravermelho: NEC estendido, endereço 80 FF (banco público Flipper-IRDB,
      * Cable_Boxes/Starcom/Starcom_9947_HD.ir). Na HTV 8 o Liga/desliga (0x0A) funciona, mas o
-     * Menu do Starcom (0x1A) faz "voltar" e o volume (0x44/0x45) não faz nada: esses ficam sem
+     * Menu do Starcom (0x1A) faz "voltar" e o volume (0x44/0x45) não faz nada; o 0x1C (Exit) é o
+     * Voltar de verdade e o 0x40 (Return) liga o modo mouse. Menu, volume e Início ficam sem
      * código e vão pelo Wi-Fi até o usuário achar o certo em "Ajustar botões do HTV".
      */
     htv: {
       nome: "HTV", endereco: [0x80, 0xFF], inicio: [9000, 4500],
       teclas: {
-        ligar: 0x0A, mudo: 0x0D, info: 0x0B, inicio: 0x1C, voltar: 0x40,
+        ligar: 0x0A, mudo: 0x0D, info: 0x0B, voltar: 0x1C,
         cima: 0x00, baixo: 0x01, esquerda: 0x03, direita: 0x02, ok: 0x1F,
         canalMais: 0x4B, canalMenos: 0x4C,
         play: 0x46, recuar: 0x5E, avancar: 0x4A, midiaAnt: 0x1D, midiaProx: 0x0E,

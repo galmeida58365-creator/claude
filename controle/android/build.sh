@@ -5,8 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSAO_CODIGO=3
-VERSAO_NOME=2.1
+VERSAO_CODIGO=4
+VERSAO_NOME=2.2
 SENHA=controlehtv   # senha da chave de assinatura em controle-htv.p12
 
 COMUM=../../android

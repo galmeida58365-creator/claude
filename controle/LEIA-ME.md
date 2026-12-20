@@ -23,7 +23,7 @@ Em todas as abas: modo Deslizar, segurar para repetir, vibração e os botões d
 | HTV | NEC estendido | `80 FF` | `0A` |
 
 Todos a 38 kHz. Os do HTV vêm do banco público Flipper-IRDB (`Cable_Boxes/Starcom/Starcom_9947_HD.ir`). Na HTV 8 o Liga/desliga
-funciona, mas o Menu desse controle fazia "voltar" e o volume não funcionava: esses ficaram sem código.
+funciona; o Voltar é o `1C` (o `40` liga o modo mouse). O Menu desse controle (`1A`) fazia "voltar" e o volume não funcionava: Menu, volume e Início ficaram sem código.
 
 **Botão sem código no modo Infra vai pelo Wi‑Fi** (se o HTV estiver conectado). Para achar o código certo:
 ⚙ Ajustes › **Ajustar botões do HTV (Infra)** → escolha o botão → "Testar o próximo" até o HTV responder → Salvar.
