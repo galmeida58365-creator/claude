@@ -9,8 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSAO_CODIGO=5
-VERSAO_NOME=1.4
+VERSAO_CODIGO=6
+VERSAO_NOME=1.5
 SENHA=quantofalta   # senha da chave de assinatura em quanto-falta.p12
 
 NOME_APP=${NOME_APP:-Quanto Falta}        # nome que aparece na tela do celular

@@ -166,7 +166,9 @@
 
   .nome-linha { display: flex; align-items: center; gap: 8px; }
   .regras { font-size: 0.85rem; color: var(--muted); }
+  .regras { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
   .regras label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .regras input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 
   input.campo {
     font: inherit; color: var(--ink); background: var(--field);
@@ -178,14 +180,16 @@
 
   .tabela { display: grid; gap: 6px; }
   .linha { display: grid; grid-template-columns: minmax(0, 1fr) 60px 72px 34px; gap: 6px; align-items: center; }
+  .linha.com-peso { grid-template-columns: minmax(0, 1fr) 56px 56px 66px 34px; }
   @media (max-width: 480px) {
     .linha { grid-template-columns: minmax(0, 1fr) 50px 58px 30px; gap: 5px; }
+    .linha.com-peso { grid-template-columns: minmax(0, 1fr) 44px 44px 52px 30px; gap: 4px; }
     .linha .btn-icone { width: 30px; }
     .linha input.campo { font-size: 0.9rem; padding: 7px 6px; }
   }
   .cab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-  .cab span:nth-child(2), .cab span:nth-child(3) { text-align: center; }
-  .linha .vale, .linha .nota { text-align: center; }
+  .cab span:nth-child(n+2) { text-align: center; }
+  .linha .vale, .linha .peso, .linha .nota { text-align: center; }
   .linha .nota:placeholder-shown { border-style: dashed; }
   .rodape-tabela { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
   .dica { font-size: 0.8rem; color: var(--muted); }
@@ -255,6 +259,7 @@
   <section class="como">
     <h2>Como a conta é feita</h2>
     <p>Cada avaliação vale um número de pontos. O app soma os pontos que você já tirou e mostra quanto falta para chegar ao mínimo da matéria. Por exemplo: três trimestres valendo 30, 30 e 40 pontos, com mínimo de 60 para passar.</p>
+    <p>Nas matérias do IFES cada avaliação tem um peso. Com "Avaliações com peso" marcado na matéria, o app conta nota × peso, e o total é a soma de nota máxima × peso (normalmente 100). Peso em branco conta como 1.</p>
     <p>Deixe a nota em branco no que ainda não aconteceu. Se o trimestre ainda está em andamento, coloque os pontos que você já tem e vá atualizando: o app mostra só quanto falta.</p>
     <p>Toque numa matéria para abrir e mudar as notas. Se o app tiver abas, cada uma guarda as matérias de uma escola.</p>
     <p>Pode usar vírgula ou ponto: <code>18,5</code> ou <code>18.5</code>.</p>
@@ -278,13 +283,14 @@
   // Sem grupos no boletim, existe um só e as abas nem aparecem.
   const GRUPO_PADRAO = { id: "escola", nome: "Escola", tema: (SEMENTE && !SEMENTE.grupos && SEMENTE.tema) || "" };
   const gruposDaSemente = () => (SEMENTE && Array.isArray(SEMENTE.grupos) && SEMENTE.grupos.length
-    ? SEMENTE.grupos.map((g) => ({ id: String(g.id), nome: String(g.nome), tema: g.tema || "" }))
+    ? SEMENTE.grupos.map((g) => ({ id: String(g.id), nome: String(g.nome), tema: g.tema || "", pesos: Boolean(g.pesos) }))
     : [{ ...GRUPO_PADRAO }]);
 
   function deModelo(lista, grupoPadrao = GRUPO_PADRAO.id) {
     return lista.map((m) => ({
       id: novoId(), grupo: m.grupo ? String(m.grupo) : grupoPadrao, nome: String(m.nome), minimo: txt(m.minimo),
-      avals: m.avals.map((a) => ({ id: novoId(), nome: String(a.nome), vale: txt(a.vale), nota: txt(a.nota) })),
+      usaPeso: Boolean(m.usaPeso),
+      avals: m.avals.map((a) => ({ id: novoId(), nome: String(a.nome), vale: txt(a.vale), peso: txt(a.peso), nota: txt(a.nota) })),
     }));
   }
   const tri = (a, b, c) => [
@@ -315,17 +321,25 @@
     const minimo = Number.isFinite(min) && min >= 0 ? min : null;
     let total = 0, feito = 0, valeFalta = 0;
     const pendentes = [], invalidos = new Set();
+    // Com peso (como no IFES): cada avaliação conta nota × peso, e o total é a soma de
+    // nota máxima × peso. Peso em branco conta como 1. Sem peso, cada nota vale o que diz.
+    let pesoPendente = 1, valePendente = 0;
     for (const a of m.avals) {
       const vale = lerNum(a.vale);
       if (vale === null || !Number.isFinite(vale) || vale < 0) { invalidos.add(a.id + ":vale"); continue; }
+      let peso = m.usaPeso ? lerNum(a.peso) : 1;
+      if (peso === null) peso = 1;
+      if (!Number.isFinite(peso) || peso < 0) { invalidos.add(a.id + ":peso"); continue; }
       const nota = lerNum(a.nota);
       if (nota !== null && (!Number.isFinite(nota) || nota < 0 || nota > vale)) { invalidos.add(a.id + ":nota"); continue; }
-      if (vale === 0) continue;
-      total += vale;
-      if (nota === null) { valeFalta += vale; pendentes.push(a); }
-      else feito += nota;
+      const conta = vale * peso;
+      if (conta === 0) continue;
+      total += conta;
+      if (nota === null) { valeFalta += conta; pendentes.push(a); pesoPendente = peso; valePendente = vale; }
+      else feito += nota * peso;
     }
-    const r = { minimo, total, feito, valeFalta, pendentes, invalidos };
+    total = arred(total); feito = arred(feito); valeFalta = arred(valeFalta);
+    const r = { minimo, total, feito, valeFalta, pendentes, invalidos, pesoPendente, valePendente };
     if (minimo === null) return { ...r, s: "regra" };
     if (total === 0) return { ...r, s: "vazio" };
     if (feito + 1e-9 >= minimo) return { ...r, s: pendentes.length ? "garantido" : "aprovado" };
@@ -376,22 +390,35 @@
   // Um app atualizado pode trazer um boletim mais novo. Ele entra no que a pessoa já tem:
   // grupos e matérias que faltam são criados, e as notas lançadas no boletim substituem as
   // da mesma avaliação. Nada é apagado, e nota em branco no boletim não apaga nota digitada.
-  let gruposNovos = [], notasNovas = 0;
+  let gruposNovos = [], notasNovas = 0, gruposTrocados = [];
   const chave = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   function juntarSemente(e) {
     if (!SEMENTE) return e;
     const grupos = gruposDaSemente();
     if (Array.isArray(SEMENTE.grupos)) {
       for (const g of grupos) {
-        if (e.grupos.some((x) => x.id === g.id)) continue;
+        const ja = e.grupos.find((x) => x.id === g.id);
+        if (ja) { ja.tema = g.tema; ja.pesos = g.pesos; continue; }
         e.grupos.push(g);
         e.materias.push(...deModelo(SEMENTE.materias.filter((m) => m.grupo === g.id)));
         gruposNovos.push(g.nome);
       }
     }
     if (e.semente === SEMENTE.versao) return e;
+    // "substituir": grupos que o boletim traz completos (por exemplo IFES com avaliações novas e
+    // pesos): as matérias desses grupos são trocadas inteiras pelas do boletim.
+    // "atualizar": grupos cujas notas o boletim pode mudar; sem a lista, todos.
+    const trocar = Array.isArray(SEMENTE.substituir) ? SEMENTE.substituir.map(String) : [];
+    const atualizar = Array.isArray(SEMENTE.atualizar) ? SEMENTE.atualizar.map(String) : null;
+    for (const gid of trocar) {
+      const g = e.grupos.find((x) => x.id === gid);
+      if (!g || gruposNovos.includes(g.nome)) continue;
+      e.materias = e.materias.filter((m) => m.grupo !== gid).concat(deModelo(SEMENTE.materias.filter((m) => m.grupo === gid)));
+      gruposTrocados.push(g.nome);
+    }
     for (const sm of SEMENTE.materias) {
       const grupo = sm.grupo ? String(sm.grupo) : e.grupos[0].id;
+      if (trocar.includes(grupo) || (atualizar && !atualizar.includes(grupo))) continue;
       if (gruposNovos.length && !e.grupos.some((g) => g.id === grupo)) continue;
       let m = e.materias.find((x) => x.grupo === grupo && chave(x.nome) === chave(sm.nome));
       if (!m) {
@@ -404,7 +431,7 @@
         const nota = txt(sa.nota);
         let a = m.avals.find((x) => chave(x.nome) === chave(sa.nome));
         if (!a) {
-          m.avals.push({ id: novoId(), nome: String(sa.nome), vale: txt(sa.vale), nota });
+          m.avals.push({ id: novoId(), nome: String(sa.nome), vale: txt(sa.vale), peso: txt(sa.peso), nota });
           if (nota) notasNovas++;
         } else if (nota && lerNum(a.nota) !== lerNum(nota)) {
           a.nota = nota;
@@ -415,6 +442,7 @@
     e.semente = SEMENTE.versao;
     return e;
   }
+  const grupoDe = (m) => estado.grupos.find((g) => g.id === m.grupo) || {};
   const grupoAtual = () => estado.grupos.find((g) => g.id === aba) || estado.grupos[0];
   const materiasDaAba = () => estado.materias.filter((m) => m.grupo === grupoAtual().id);
 
@@ -423,6 +451,7 @@
     $("status").textContent = {
       ok: `Salvo ${onde}`, salvando: "Salvando…", exemplo: "Exemplo (ainda não salvo)", boletim: "Boletim carregado",
       novos: [gruposNovos.length ? `${gruposNovos.join(" e ")} ${gruposNovos.length > 1 ? "adicionados" : "adicionado"}` : "",
+        gruposTrocados.length ? `${gruposTrocados.join(" e ")} ${gruposTrocados.length > 1 ? "atualizados" : "atualizado"} pelo boletim` : "",
         notasNovas ? `${notasNovas} ${notasNovas === 1 ? "nota atualizada" : "notas atualizadas"} pelo boletim` : ""].filter(Boolean).join(" · "),
       erro: "Não foi possível salvar agora. Tente de novo em instantes.",
     }[s] || "";
@@ -473,10 +502,12 @@
 
   function htmlMateria(m) {
     const aberta = abertas.has(m.id);
+    const cp = m.usaPeso ? " com-peso" : "";
     const linhas = m.avals.map((a) => `
-      <div class="linha" data-aval="${a.id}">
+      <div class="linha${cp}" data-aval="${a.id}">
         <input class="campo" id="an-${a.id}" data-f="nome" value="${esc(a.nome)}" aria-label="Nome da avaliação" placeholder="Avaliação">
-        <input class="campo vale num" id="ap-${a.id}" data-f="vale" value="${esc(a.vale)}" inputmode="decimal" aria-label="Quanto vale ${esc(a.nome)}">
+        <input class="campo vale num" id="ap-${a.id}" data-f="vale" value="${esc(a.vale)}" inputmode="decimal" aria-label="Quanto vale ${esc(a.nome)}">${m.usaPeso ? `
+        <input class="campo peso num" id="ag-${a.id}" data-f="peso" value="${esc(a.peso)}" inputmode="decimal" aria-label="Peso de ${esc(a.nome)}" placeholder="1">` : ""}
         <input class="campo nota num" id="av-${a.id}" data-f="nota" value="${esc(a.nota)}" inputmode="decimal" aria-label="Nota de ${esc(a.nome)}" placeholder="—">
         <button type="button" class="btn-icone" data-acao="del-aval" aria-label="Remover ${esc(a.nome)}" title="Remover">${lixo}</button>
       </div>`).join("");
@@ -494,7 +525,7 @@
               <button type="button" class="btn-perigo" data-acao="del-materia">Apagar</button>
             </div>
             <div class="tabela">
-              <div class="linha cab" aria-hidden="true"><span>Avaliação</span><span>Vale</span><span>Nota</span><span></span></div>
+              <div class="linha cab${cp}" aria-hidden="true"><span>Avaliação</span><span>Vale</span>${m.usaPeso ? "<span>Peso</span>" : ""}<span>Nota</span><span></span></div>
               ${linhas}
             </div>
             <div class="rodape-tabela">
@@ -503,6 +534,7 @@
             </div>
             <div class="regras">
               <label>Mínimo para passar <input class="campo curto num" id="mm-${m.id}" data-f="m-minimo" value="${esc(m.minimo)}" inputmode="decimal"> <span>de <b class="num" data-total></b> pontos</span></label>
+              ${grupoDe(m).pesos || m.usaPeso ? `<label><input type="checkbox" id="mp-${m.id}" data-f="m-peso"${m.usaPeso ? " checked" : ""}> Avaliações com peso</label>` : ""}
             </div>
           </div>
           <div class="ficha-res" data-res></div>
@@ -528,7 +560,8 @@
         <div class="escala"><span>você tem ${f(r.feito)}</span><span>mínimo ${f(r.minimo)} de ${f(r.total)}</span></div></div>`;
     };
     const onde = () => r.pendentes.length === 1
-      ? `em <b>${esc(r.pendentes[0].nome) || "na avaliação que falta"}</b>`
+      ? `em <b>${esc(r.pendentes[0].nome) || "na avaliação que falta"}</b>` + (r.pesoPendente !== 1
+        ? ` (nota ${f(arredCima(r.falta / r.pesoPendente))} de ${f(r.valePendente)}, que tem peso ${f(r.pesoPendente)})` : "")
       : `somando as <b>${r.pendentes.length}</b> avaliações que faltam`;
     switch (r.s) {
       case "regra":
@@ -569,6 +602,7 @@
     el.querySelector("[data-total]").textContent = fmt(r.total);
     for (const a of m.avals) {
       $("ap-" + a.id)?.setAttribute("aria-invalid", r.invalidos.has(a.id + ":vale"));
+      $("ag-" + a.id)?.setAttribute("aria-invalid", r.invalidos.has(a.id + ":peso"));
       $("av-" + a.id)?.setAttribute("aria-invalid", r.invalidos.has(a.id + ":nota"));
     }
     $("mm-" + m.id)?.setAttribute("aria-invalid", r.minimo === null);
@@ -643,9 +677,17 @@
     if (!m) return;
     if (f === "m-nome") m.nome = t.value;
     else if (f === "m-minimo") m.minimo = t.value;
+    else if (f === "m-peso") {
+      // Liga ou desliga a coluna de peso: redesenha a matéria e devolve o foco à caixinha.
+      m.usaPeso = t.checked;
+      desenhar(); mudou();
+      $("mp-" + m.id)?.focus();
+      return;
+    }
     else if (a) a[f] = t.value;
     if (a && f === "nome") {
       $("ap-" + a.id)?.setAttribute("aria-label", "Quanto vale " + t.value);
+      $("ag-" + a.id)?.setAttribute("aria-label", "Peso de " + t.value);
       $("av-" + a.id)?.setAttribute("aria-label", "Nota de " + t.value);
     }
     atualizarMateria(m);
@@ -685,7 +727,7 @@
       b.setAttribute("aria-expanded", abrir);
       $("mc-" + m.id).hidden = !abrir;
     } else if (acao === "add-aval") {
-      const nova = { id: novoId(), nome: "Avaliação " + (m.avals.length + 1), vale: "10", nota: "" };
+      const nova = { id: novoId(), nome: "Avaliação " + (m.avals.length + 1), vale: "10", peso: "", nota: "" };
       m.avals.push(nova);
       desenhar(); mudou();
       $("an-" + nova.id)?.select();
@@ -735,7 +777,7 @@
     const grupos = gruposDaSemente();
     estado = { exemplo: false, semente: SEMENTE.versao, grupos, materias: deModelo(SEMENTE.materias, grupos[0].id) };
   } else estado = { exemplo: true, semente: null, grupos: [{ ...GRUPO_PADRAO }], materias: deModelo(EXEMPLO) };
-  const houveNovidade = () => gruposNovos.length > 0 || notasNovas > 0;
+  const houveNovidade = () => gruposNovos.length > 0 || notasNovas > 0 || gruposTrocados.length > 0;
   const inicio = houveNovidade() ? "novos" : valido(local) ? "ok" : SEMENTE ? "boletim" : "exemplo";
   try { aba = localStorage.getItem(CHAVE_ABA) || aba; } catch { /* começa na primeira aba */ }
   if (houveNovidade()) {
@@ -759,7 +801,7 @@
       if (valido(dados)) {
         // Só troca a tela se a pessoa ainda não começou a mexer neste aparelho.
         if (!mexeu) {
-          gruposNovos = []; notasNovas = 0;
+          gruposNovos = []; notasNovas = 0; gruposTrocados = [];
           estado = deSalvo(dados);
           abrirPoucas();
           desenhar();
