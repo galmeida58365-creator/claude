@@ -3,6 +3,7 @@ package br.controlehtv.app;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.hardware.ConsumerIrManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,8 +20,15 @@ import android.webkit.WebViewClient;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
-/** Tela do controle (index.html dentro do app) + ponte para a Conexao, que fala com o HTV. */
+/**
+ * Tela do controle (index.html dentro do app) e a ponte para:
+ * - a Conexao, que fala com o HTV pelo Wi-Fi;
+ * - o emissor infravermelho, para as TVs LG e Samsung e o HTV no modo Infra.
+ */
 public class MainActivity extends Activity implements Conexao.Ouvinte {
     private static final String PAGINA = "file:///android_asset/index.html";
     /** IP em que o HTV estava quando o app foi feito; se mudar, o app procura sozinho. */
@@ -32,6 +40,11 @@ public class MainActivity extends Activity implements Conexao.Ouvinte {
     private WifiManager.MulticastLock trava;
     private Vibrator vibrador;
     private volatile boolean volumeDoCelular = true;
+    /** Para onde vão os botões de volume do celular: "rede" (HTV), "ir" ou "nenhum" (aba Casa). */
+    private volatile String modoVolume = "nenhum";
+    private ConsumerIrManager ir;
+    private final ExecutorService filaIr = Executors.newSingleThreadExecutor();
+    private final AtomicInteger irPendentes = new AtomicInteger();
 
     @Override
     protected void onCreate(Bundle estado) {
@@ -39,6 +52,7 @@ public class MainActivity extends Activity implements Conexao.Ouvinte {
         prefs = getSharedPreferences("controle", MODE_PRIVATE);
         volumeDoCelular = prefs.getBoolean("volume_celular", true);
         vibrador = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+        ir = (ConsumerIrManager) getSystemService(Context.CONSUMER_IR_SERVICE);
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi != null) {
             trava = wifi.createMulticastLock("controle-htv");
@@ -55,7 +69,7 @@ public class MainActivity extends Activity implements Conexao.Ouvinte {
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);
         s.setSupportZoom(false);
-        web.addJavascriptInterface(new Ponte(), "HTVNativo");
+        web.addJavascriptInterface(new Ponte(), "Nativo");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, String url) {
@@ -81,6 +95,12 @@ public class MainActivity extends Activity implements Conexao.Ouvinte {
     }
 
     @Override
+    protected void onDestroy() {
+        filaIr.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
     public void onBackPressed() {
         // Se houver uma janela aberta na tela, o Voltar fecha ela primeiro.
         web.evaluateJavascript("window.htv ? htv.voltar() : false", new ValueCallback<String>() {
@@ -90,13 +110,20 @@ public class MainActivity extends Activity implements Conexao.Ouvinte {
         });
     }
 
-    /** Os botões de volume do celular mexem no volume da TV. */
+    /** Os botões de volume do celular mexem no volume do aparelho da aba aberta. */
+    private boolean volumeVaiParaAparelho(int codigo) {
+        if (!volumeDoCelular) return false;
+        if (codigo != KeyEvent.KEYCODE_VOLUME_UP && codigo != KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+        String m = modoVolume;
+        if ("rede".equals(m)) return conexao.alvo() != null;
+        if ("ir".equals(m)) return temEmissor();
+        return false;
+    }
+
     @Override
     public boolean onKeyDown(int codigo, KeyEvent ev) {
-        if (volumeDoCelular && conexao.alvo() != null
-                && (codigo == KeyEvent.KEYCODE_VOLUME_UP || codigo == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            conexao.tecla(codigo == KeyEvent.KEYCODE_VOLUME_UP ? 24 : 25, 0);
-            vibrar(0);
+        if (volumeVaiParaAparelho(codigo)) {
+            // A página manda pelo caminho certo (Wi-Fi ou infravermelho) e vibra.
             emitir("{\"tipo\":\"volume\",\"subir\":" + (codigo == KeyEvent.KEYCODE_VOLUME_UP) + "}");
             return true;
         }
@@ -105,9 +132,16 @@ public class MainActivity extends Activity implements Conexao.Ouvinte {
 
     @Override
     public boolean onKeyUp(int codigo, KeyEvent ev) {
-        if (volumeDoCelular && conexao.alvo() != null
-                && (codigo == KeyEvent.KEYCODE_VOLUME_UP || codigo == KeyEvent.KEYCODE_VOLUME_DOWN)) return true;
+        if (volumeVaiParaAparelho(codigo)) return true;
         return super.onKeyUp(codigo, ev);
+    }
+
+    private boolean temEmissor() {
+        try {
+            return ir != null && ir.hasIrEmitter();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ---------------------------------------------------------------- Conexao.Ouvinte
@@ -216,5 +250,41 @@ public class MainActivity extends Activity implements Conexao.Ouvinte {
         @JavascriptInterface public boolean volumeDoCelular() { return volumeDoCelular; }
 
         @JavascriptInterface public String versao() { return BuildConfigVersao.NOME; }
+
+        @JavascriptInterface public void modoVolume(String m) { modoVolume = m == null ? "nenhum" : m; }
+
+        @JavascriptInterface public boolean temEmissor() { return MainActivity.this.temEmissor(); }
+
+        /** Envia um sinal infravermelho. padrao = durações em microssegundos (aceso, apagado, ...), separadas por vírgula. */
+        @JavascriptInterface public boolean transmitir(final int frequencia, String padrao) {
+            if (!temEmissor() || padrao == null) return false;
+            String[] partes = padrao.split(",");
+            final int[] tempos = new int[partes.length];
+            try {
+                for (int i = 0; i < partes.length; i++) tempos[i] = Integer.parseInt(partes[i].trim());
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            // Segurando o botão chegam muitos pedidos; descarta o excesso para não continuar mandando depois de soltar.
+            if (irPendentes.get() > 1) return true;
+            irPendentes.incrementAndGet();
+            try {
+                filaIr.execute(new Runnable() {
+                    public void run() {
+                        try {
+                            ir.transmit(frequencia, tempos);
+                        } catch (Exception ignorado) {
+                            // Emissor ocupado ou indisponível: ignora este toque.
+                        } finally {
+                            irPendentes.decrementAndGet();
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                irPendentes.decrementAndGet();
+                return false;
+            }
+            return true;
+        }
     }
 }

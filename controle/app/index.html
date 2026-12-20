@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Controle HTV</title>
+<title>Controle Remoto</title>
 <style>
   :root {
     --fundo: #0c0e12;
@@ -34,7 +34,43 @@
   /* ---------- topo ---------- */
   header { display: flex; align-items: center; gap: 12px; }
   .marca { flex: 1; min-width: 0; }
-  .marca h1 { font-size: 20px; font-weight: 700; margin: 0 0 6px; letter-spacing: .2px; }
+  .aparelhos { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 8px; border-radius: 99px;
+    background: var(--sup); border: 1px solid var(--borda); }
+  .aparelhos button { height: 34px; padding: 0 11px; border-radius: 99px; font-size: 13.5px; font-weight: 600;
+    color: var(--apagado); white-space: nowrap; transition: background .2s, color .2s; }
+  .aparelhos button.sel { background: linear-gradient(180deg, #5a97ff, var(--acento2)); color: #fff;
+    box-shadow: 0 3px 10px rgba(47,107,234,.35); }
+  /* O que aparece em cada aba: ap-casa, ap-lg, ap-samsung, ap-htv; ap-tv = LG ou Samsung;
+     via-rede / via-ir = como o HTV está sendo controlado. */
+  body:not(.ap-htv) [data-so="htv"], body:not(.ap-tv) [data-so="tv"],
+  body:not(.via-rede) [data-so="rede"], body:not(.via-ir) [data-so="htvir"],
+  body.ap-casa #controle, body:not(.ap-casa) #casa { display: none !important; }
+  .linha-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .linha-status .status { min-width: 0; }
+  .via { display: inline-flex; flex: none; padding: 3px; border-radius: 99px; background: var(--sup); border: 1px solid var(--borda); }
+  .via button { height: 24px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--apagado); }
+  .via button.sel { background: var(--sup2); color: var(--texto); box-shadow: 0 1px 5px rgba(0,0,0,.4); }
+  .controle { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+
+  /* Aba Casa */
+  .casa { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-bottom: 4px; }
+  .casa-titulo { font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: var(--apagado); font-weight: 600; margin: 4px 2px 0; }
+  .cartao-ap { background: linear-gradient(180deg, #1c2029, #161920); border: 1px solid var(--borda); border-radius: 20px;
+    padding: 12px; box-shadow: 0 8px 20px rgba(0,0,0,.3); }
+  .cartao-ap .cab { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 2px 2px 12px; }
+  .cartao-ap .cab .rot { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; }
+  .cartao-ap .cab small { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12.5px; color: var(--apagado); margin-top: 3px; }
+  .cartao-ap .cab small .ponto { width: 7px; height: 7px; }
+  .status-mini.ok .ponto { background: var(--verde); }
+  .status-mini.esperando .ponto { background: var(--ambar); animation: pulsar 1.2s ease-in-out infinite; }
+  .status-mini.erro .ponto { background: var(--vermelho); }
+  .cartao-ap .cab .ir-seta { color: var(--apagado); transform: rotate(90deg); }
+  .cartao-ap .icone-tv { width: 44px; height: 44px; border-radius: 13px; }
+  .rapidos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .rapidos button { height: 46px; border-radius: 14px; background: var(--sup2); border: 1px solid var(--borda); display: grid; place-items: center;
+    transition: transform .08s, background .12s; }
+  .rapidos button.ap { transform: scale(.95); background: #2a303c; }
+  .rapidos .ligar-r { color: var(--vermelho); }
   .status { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px 5px 9px; border-radius: 99px;
     background: var(--sup); border: 1px solid var(--borda); font-size: 12.5px; color: var(--apagado); max-width: 100%; }
   .status b { color: var(--texto); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -129,6 +165,11 @@
   .midia button { width: 52px; height: 44px; border-radius: 99px; display: grid; place-items: center; color: #c9d1df; transition: background .12s; }
   .midia button.ap { background: var(--sup2); color: #fff; }
   .midia .play { background: var(--sup2); color: #fff; }
+  .midia.texto button { flex: 1; width: auto; display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 13px; font-weight: 500; }
+  .midia.texto svg { width: 20px; height: 20px; }
+  .balanca.curta button { width: 50px; }
+  .balanca .baixo-seta svg { transform: rotate(180deg); }
 
   /* ---------- janelas (de baixo para cima) ---------- */
   .fundo-janela { position: fixed; inset: 0; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .22s; z-index: 10; }
@@ -192,7 +233,8 @@
   .recado.visivel { opacity: 1; transform: translate(-50%, 0); }
 
   @media (max-height: 680px) {
-    .app { gap: 10px; padding-top: 10px; }
+    .app, .controle { gap: 10px; }
+    .app { padding-top: 10px; }
     .bloco { height: 54px; }
     .balanca, .volume .redondo { height: 52px; }
     .volume .redondo { width: 52px; }
@@ -221,35 +263,51 @@
   <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 7v4H5.83l3.58-3.59L8 6l-6 6 6 6 1.41-1.41L5.83 13H21V7z"/></symbol>
   <symbol id="i-tv" viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 00-2 2v12a2 2 0 002 2h5v2h8v-2h5a2 2 0 002-1.99L23 5a2 2 0 00-2-2zm0 14H3V5h18v12z"/></symbol>
   <symbol id="i-atualizar" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z"/></symbol>
+  <symbol id="i-sair" viewBox="0 0 24 24"><path d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5a2 2 0 00-2 2v4h2V5h14v14H5v-4H3v4a2 2 0 002 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></symbol>
+  <symbol id="i-trocar" viewBox="0 0 24 24"><path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/></symbol>
+  <symbol id="i-caixa" viewBox="0 0 24 24"><path d="M3 8h18a1 1 0 011 1v6a1 1 0 01-1 1h-1.5v2h-2v-2h-11v2h-2v-2H3a1 1 0 01-1-1V9a1 1 0 011-1zm1 2v4h16v-4H4zm2 1h2v2H6v-2zm4 0h2v2h-2v-2z"/></symbol>
   <symbol id="i-toque" viewBox="0 0 24 24"><path d="M9 11.24V7.5a2.5 2.5 0 015 0v3.74c1.21-.81 2-2.18 2-3.74a4.5 4.5 0 00-9 0c0 1.56.79 2.93 2 3.74zm9.84 4.63l-4.54-2.26a1.3 1.3 0 00-.54-.11H13v-6a1.5 1.5 0 00-3 0v10.74l-3.43-.72c-.08-.01-.15-.03-.24-.03-.31 0-.59.13-.79.33l-.79.8 4.94 4.94c.27.27.65.44 1.06.44h6.79c.75 0 1.33-.55 1.44-1.28l.75-5.27c.01-.07.02-.14.02-.2 0-.62-.38-1.16-.91-1.38z"/></symbol>
 </svg>
 
 <div class="app">
   <header>
     <div class="marca">
-      <h1>Controle HTV</h1>
-      <button class="status esperando" id="status" aria-live="polite"><span class="ponto"></span><b id="status-texto">Conectando…</b></button>
+      <div class="aparelhos" role="tablist" aria-label="Qual aparelho">
+        <button data-aparelho="casa">Casa</button>
+        <button data-aparelho="lg">LG</button>
+        <button data-aparelho="samsung">Samsung</button>
+        <button data-aparelho="htv">HTV</button>
+      </div>
+      <div class="linha-status">
+        <button class="status esperando" id="status" aria-live="polite"><span class="ponto"></span><b id="status-texto">Conectando…</b></button>
+        <div class="via" data-so="htv" role="group" aria-label="Controlar o HTV por">
+          <button data-via="rede">Wi‑Fi</button>
+          <button data-via="ir">Infra</button>
+        </div>
+      </div>
     </div>
     <button class="redondo" id="abrir-ajustes" aria-label="Ajustes"><svg><use href="#i-ajustes"/></svg></button>
   </header>
 
+  <div class="controle" id="controle">
   <div class="linha">
-    <button class="redondo ligar" data-tecla="26" data-forte aria-label="Ligar ou desligar"><svg><use href="#i-ligar"/></svg></button>
+    <button class="redondo ligar" data-acao="ligar" data-forte aria-label="Ligar ou desligar"><svg><use href="#i-ligar"/></svg></button>
     <div class="seg" role="tablist">
       <button id="modo-botoes" class="sel">Botões</button>
       <button id="modo-toque">Deslizar</button>
     </div>
-    <button class="redondo" data-tecla="164" aria-label="Sem som"><svg><use href="#i-mudo"/></svg></button>
+    <button class="redondo" data-acao="mudo" aria-label="Sem som"><svg><use href="#i-mudo"/></svg></button>
   </div>
 
   <div class="centro">
     <div class="quadro">
       <div class="dpad" id="dpad">
-        <button class="seta cima" data-tecla="19" data-repete aria-label="Cima"><svg><use href="#i-seta"/></svg></button>
-        <button class="seta baixo" data-tecla="20" data-repete aria-label="Baixo"><svg><use href="#i-seta"/></svg></button>
-        <button class="seta esq" data-tecla="21" data-repete aria-label="Esquerda"><svg><use href="#i-seta"/></svg></button>
-        <button class="seta dir" data-tecla="22" data-repete aria-label="Direita"><svg><use href="#i-seta"/></svg></button>
-        <button class="botao-ok" data-tecla="23" data-forte>OK</button>
+        <button class="seta cima" data-acao="cima" data-repete aria-label="Cima"><svg><use href="#i-seta"/></svg></button>
+        <button class="seta baixo" data-acao="baixo" data-repete aria-label="Baixo"><svg><use href="#i-seta"/></svg></button>
+        <button class="seta esq" data-acao="esquerda" data-repete aria-label="Esquerda"><svg><use href="#i-seta"/></svg></button>
+        <button class="seta dir" data-acao="direita" data-repete aria-label="Direita"><svg><use href="#i-seta"/></svg></button>
+        <button class="botao-ok" data-acao="ok" data-forte>OK</button>
       </div>
       <div class="tela-toque oculto" id="tela-toque">
         <div class="icone-dica"><svg><use href="#i-toque"/></svg></div>
@@ -259,27 +317,75 @@
   </div>
 
   <div class="nav">
-    <button class="bloco" data-tecla="4"><svg><use href="#i-voltar"/></svg>Voltar</button>
-    <button class="bloco" data-tecla="3"><svg><use href="#i-inicio"/></svg>Início</button>
-    <button class="bloco" data-tecla="82"><svg><use href="#i-menu"/></svg>Menu</button>
+    <button class="bloco" data-acao="voltar"><svg><use href="#i-voltar"/></svg>Voltar</button>
+    <button class="bloco" data-acao="inicio" data-so="htv"><svg><use href="#i-inicio"/></svg>Início</button>
+    <button class="bloco" data-acao="menu"><svg><use href="#i-menu"/></svg>Menu</button>
+    <button class="bloco" data-acao="sair" data-so="tv"><svg><use href="#i-sair"/></svg>Sair</button>
   </div>
 
   <div class="volume">
     <div class="balanca">
-      <button data-tecla="25" data-repete aria-label="Diminuir volume"><svg><use href="#i-menos"/></svg></button>
+      <button data-acao="volMenos" data-repete aria-label="Diminuir volume"><svg><use href="#i-menos"/></svg></button>
       <span>VOLUME</span>
-      <button data-tecla="24" data-repete aria-label="Aumentar volume"><svg><use href="#i-mais"/></svg></button>
+      <button data-acao="volMais" data-repete aria-label="Aumentar volume"><svg><use href="#i-mais"/></svg></button>
     </div>
-    <button class="redondo" data-abrir="janela-numeros" aria-label="Números"><svg><use href="#i-numeros"/></svg></button>
-    <button class="redondo" data-abrir="janela-teclado" aria-label="Teclado"><svg><use href="#i-teclado"/></svg></button>
+    <div class="balanca curta" data-so="tv">
+      <button class="baixo-seta" data-acao="canalMenos" data-repete aria-label="Canal anterior na lista"><svg><use href="#i-seta"/></svg></button>
+      <span>CANAL</span>
+      <button data-acao="canalMais" data-repete aria-label="Próximo canal"><svg><use href="#i-seta"/></svg></button>
+    </div>
+    <button class="redondo" data-so="htv" data-abrir="janela-numeros" aria-label="Números"><svg><use href="#i-numeros"/></svg></button>
+    <button class="redondo" data-so="rede" data-abrir="janela-teclado" aria-label="Teclado"><svg><use href="#i-teclado"/></svg></button>
   </div>
 
-  <div class="midia">
-    <button data-tecla="88" aria-label="Anterior"><svg><use href="#i-anterior"/></svg></button>
-    <button data-tecla="89" data-repete aria-label="Voltar o vídeo"><svg><use href="#i-recuar"/></svg></button>
-    <button class="play" data-tecla="85" aria-label="Tocar ou pausar"><svg><use href="#i-play"/></svg></button>
-    <button data-tecla="90" data-repete aria-label="Avançar o vídeo"><svg><use href="#i-avancar"/></svg></button>
-    <button data-tecla="87" aria-label="Próximo"><svg><use href="#i-proximo"/></svg></button>
+  <div class="midia" data-so="htv">
+    <button data-acao="midiaAnt" aria-label="Anterior"><svg><use href="#i-anterior"/></svg></button>
+    <button data-acao="recuar" data-repete aria-label="Voltar o vídeo"><svg><use href="#i-recuar"/></svg></button>
+    <button class="play" data-acao="play" aria-label="Tocar ou pausar"><svg><use href="#i-play"/></svg></button>
+    <button data-acao="avancar" data-repete aria-label="Avançar o vídeo"><svg><use href="#i-avancar"/></svg></button>
+    <button data-acao="midiaProx" aria-label="Próximo"><svg><use href="#i-proximo"/></svg></button>
+  </div>
+
+  <div class="midia texto" data-so="tv">
+    <button data-acao="fonte"><svg><use href="#i-tv"/></svg>Fonte</button>
+    <button data-acao="info"><svg><use href="#i-info"/></svg>Info</button>
+    <button data-acao="canalAnt"><svg><use href="#i-trocar"/></svg>Ant.</button>
+    <button data-abrir="janela-numeros"><svg><use href="#i-numeros"/></svg>123</button>
+  </div>
+  </div>
+
+  <div class="casa" id="casa">
+    <p class="casa-titulo">Seus aparelhos</p>
+    <div class="cartao-ap">
+      <button class="cab" data-ir-para="lg"><div class="icone-tv"><svg><use href="#i-tv"/></svg></div>
+        <div class="rot">TV LG<small><span class="ponto"></span><span data-status-de="lg">Infravermelho</span></small></div><svg class="ir-seta"><use href="#i-seta"/></svg></button>
+      <div class="rapidos">
+        <button class="ligar-r" data-para="lg" data-acao="ligar" data-forte aria-label="Ligar TV LG"><svg><use href="#i-ligar"/></svg></button>
+        <button data-para="lg" data-acao="mudo" aria-label="Sem som na TV LG"><svg><use href="#i-mudo"/></svg></button>
+        <button data-para="lg" data-acao="volMenos" data-repete aria-label="Volume menos na TV LG"><svg><use href="#i-menos"/></svg></button>
+        <button data-para="lg" data-acao="volMais" data-repete aria-label="Volume mais na TV LG"><svg><use href="#i-mais"/></svg></button>
+      </div>
+    </div>
+    <div class="cartao-ap">
+      <button class="cab" data-ir-para="samsung"><div class="icone-tv"><svg><use href="#i-tv"/></svg></div>
+        <div class="rot">TV Samsung<small><span class="ponto"></span><span data-status-de="samsung">Infravermelho</span></small></div><svg class="ir-seta"><use href="#i-seta"/></svg></button>
+      <div class="rapidos">
+        <button class="ligar-r" data-para="samsung" data-acao="ligar" data-forte aria-label="Ligar TV Samsung"><svg><use href="#i-ligar"/></svg></button>
+        <button data-para="samsung" data-acao="mudo" aria-label="Sem som na TV Samsung"><svg><use href="#i-mudo"/></svg></button>
+        <button data-para="samsung" data-acao="volMenos" data-repete aria-label="Volume menos na TV Samsung"><svg><use href="#i-menos"/></svg></button>
+        <button data-para="samsung" data-acao="volMais" data-repete aria-label="Volume mais na TV Samsung"><svg><use href="#i-mais"/></svg></button>
+      </div>
+    </div>
+    <div class="cartao-ap">
+      <button class="cab" data-ir-para="htv"><div class="icone-tv"><svg><use href="#i-caixa"/></svg></div>
+        <div class="rot">HTV<small><span class="ponto"></span><span data-status-de="htv">—</span></small></div><svg class="ir-seta"><use href="#i-seta"/></svg></button>
+      <div class="rapidos">
+        <button class="ligar-r" data-para="htv" data-acao="ligar" data-forte aria-label="Ligar HTV"><svg><use href="#i-ligar"/></svg></button>
+        <button data-para="htv" data-acao="mudo" aria-label="Sem som no HTV"><svg><use href="#i-mudo"/></svg></button>
+        <button data-para="htv" data-acao="volMenos" data-repete aria-label="Volume menos no HTV"><svg><use href="#i-menos"/></svg></button>
+        <button data-para="htv" data-acao="volMais" data-repete aria-label="Volume mais no HTV"><svg><use href="#i-mais"/></svg></button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -290,12 +396,14 @@
   <h2>Números</h2>
   <p class="sub">Para digitar o número do canal ou uma senha.</p>
   <div class="teclado-num">
-    <button data-tecla="8">1</button><button data-tecla="9">2</button><button data-tecla="10">3</button>
-    <button data-tecla="11">4</button><button data-tecla="12">5</button><button data-tecla="13">6</button>
-    <button data-tecla="14">7</button><button data-tecla="15">8</button><button data-tecla="16">9</button>
-    <button data-tecla="67" data-repete aria-label="Apagar"><svg><use href="#i-apagar"/></svg></button>
-    <button data-tecla="7">0</button>
-    <button class="ok-num" data-tecla="23" data-forte>OK</button>
+    <button data-acao="n1">1</button><button data-acao="n2">2</button><button data-acao="n3">3</button>
+    <button data-acao="n4">4</button><button data-acao="n5">5</button><button data-acao="n6">6</button>
+    <button data-acao="n7">7</button><button data-acao="n8">8</button><button data-acao="n9">9</button>
+    <span data-so="htvir"></span>
+    <button data-acao="apagar" data-so="rede" data-repete aria-label="Apagar"><svg><use href="#i-apagar"/></svg></button>
+    <button data-acao="canalAnt" data-so="tv" style="font-size:15px">Ant.</button>
+    <button data-acao="n0">0</button>
+    <button class="ok-num" data-acao="ok" data-forte>OK</button>
   </div>
 </section>
 
@@ -305,9 +413,9 @@
   <p class="sub">Selecione a caixa de busca na TV e escreva aqui: cada letra vai na hora.</p>
   <input class="campo" id="campo-texto" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Escreva aqui…" enterkeyhint="send">
   <div class="atalhos">
-    <button data-tecla="67" data-repete><svg><use href="#i-apagar"/></svg>Apagar</button>
-    <button data-tecla="62">Espaço</button>
-    <button data-tecla="66"><svg><use href="#i-enter"/></svg>Enter</button>
+    <button data-acao="apagar" data-repete><svg><use href="#i-apagar"/></svg>Apagar</button>
+    <button data-acao="espaco">Espaço</button>
+    <button data-acao="enter"><svg><use href="#i-enter"/></svg>Enter</button>
   </div>
   <p class="aviso">Letras com acento vão sem acento (ç vira c). Símbolos que o HTV não aceita são pulados.</p>
 </section>
@@ -317,7 +425,12 @@
   <h2>Ajustes</h2>
   <p class="sub" id="ajustes-resumo">—</p>
 
-  <h3>Aparelhos na rede</h3>
+  <div>
+    <h3>Infravermelho (LG, Samsung e HTV)</h3>
+    <div class="cartao"><div class="item"><div class="rot" id="ir-texto">—<small id="ir-sub"></small></div></div></div>
+  </div>
+  <div>
+  <h3>HTV pelo Wi‑Fi</h3>
   <div class="cartao" id="lista-aparelhos"></div>
   <div class="fila" style="margin-top:12px">
     <button class="botao" id="procurar" style="flex:1"><svg><use href="#i-atualizar"/></svg><span>Procurar de novo</span></button>
@@ -328,6 +441,7 @@
     <input class="campo" id="campo-ip" inputmode="decimal" autocomplete="off" placeholder="192.168.100.10">
     <button class="botao primario" id="conectar-ip">Conectar</button>
   </div>
+  </div>
 
   <h3>Preferências</h3>
   <div class="cartao">
@@ -336,14 +450,15 @@
       <div class="chave" id="chave-vibrar"></div>
     </button>
     <button class="item" id="opcao-volume" style="width:100%;text-align:left">
-      <div class="rot">Volume pelo celular<small>Os botões de volume do celular mudam o som da TV</small></div>
+      <div class="rot">Volume pelo celular<small>Os botões de volume do celular mudam o som da TV ou do HTV</small></div>
       <div class="chave" id="chave-volume"></div>
     </button>
   </div>
 
   <h3>Se não conectar</h3>
-  <p class="aviso" style="margin-top:0">O celular e o HTV precisam estar no <b>mesmo Wi‑Fi</b>. Se o app antigo do HTV estiver aberto, feche ele. O IP do HTV aparece no próprio aparelho, em Configurações › Rede.</p>
-  <p class="rodape" id="versao">Controle HTV · sem anúncios</p>
+  <p class="aviso" style="margin-top:0"><b>Infravermelho:</b> aponte a parte de cima do celular para a TV, sem nada na frente. Só funciona em celular com emissor infravermelho (Xiaomi, Redmi, POCO e alguns outros).</p>
+  <p class="aviso"><b>Wi‑Fi:</b> o celular e o HTV precisam estar no <b>mesmo Wi‑Fi</b>. Se o app antigo do HTV estiver aberto, feche ele. O IP do HTV aparece no próprio aparelho, em Configurações › Rede.</p>
+  <p class="rodape" id="versao">Controle Remoto · sem anúncios</p>
 </section>
 
 <div class="recado" id="recado"></div>
@@ -354,7 +469,7 @@
   const $ = (s) => document.querySelector(s);
 
   // ---------- ponte com o Android (ou simulação no navegador) ----------
-  const N = window.HTVNativo || (function simulacao() {
+  const N = window.Nativo || (function simulacao() {
     let ip = null, online = false, procurando = false, volume = true;
     const avisar = () => htv.evento({ tipo: "estado", online, ip, meuIp: "192.168.100.23", procurando, problema: null });
     setTimeout(() => { ip = "192.168.100.10"; online = true; avisar(); }, 700);
@@ -369,7 +484,10 @@
       vibrar: () => {},
       usarVolumeDoCelular: (s) => { volume = s; },
       volumeDoCelular: () => volume,
-      versao: () => "1.0 (navegador)",
+      versao: () => "2.0 (navegador)",
+      temEmissor: () => true,
+      transmitir: (f, p) => { console.log("IR", f, p.split(",").length, "pulsos"); return true; },
+      modoVolume: (m) => console.log("volume do celular vai para", m),
     };
   })();
 
@@ -382,13 +500,130 @@
 
   function vibrar(forte) { if (preferencias.vibrar) N.vibrar(forte ? 1 : 0); }
 
-  function enviar(tecla, forte) {
-    vibrar(forte);
-    if (!N.tecla(tecla, 0)) {
-      recado("Nenhum HTV conectado ainda");
-      if (!estado.procurando) N.buscar();
-    }
+  // ---------- teclas de cada aparelho ----------
+  // HTV (Wi-Fi): códigos KeyEvent do Android.
+  const TECLAS_HTV = {
+    ligar: 26, mudo: 164, cima: 19, baixo: 20, esquerda: 21, direita: 22, ok: 23,
+    voltar: 4, inicio: 3, menu: 82, volMais: 24, volMenos: 25,
+    apagar: 67, espaco: 62, enter: 66,
+    play: 85, recuar: 89, avancar: 90, midiaAnt: 88, midiaProx: 87,
+    n0: 7, n1: 8, n2: 9, n3: 10, n4: 11, n5: 12, n6: 13, n7: 14, n8: 15, n9: 16,
+  };
+  /*
+   * TVs (infravermelho), do app Controle Remoto 1.1.
+   * LG: protocolo NEC, endereço 0x04.  Samsung: protocolo Samsung32, endereço 0x07.
+   * Os dois usam portadora de 38 kHz e mandam cada byte do bit menos significativo para o mais.
+   */
+  const TVS = {
+    lg: {
+      nome: "LG", endereco: [0x04, 0xFB], inicio: [9000, 4500],
+      teclas: {
+        ligar: 0x08, fonte: 0x0B, mudo: 0x09, menu: 0x43, info: 0xAA, sair: 0x5B,
+        cima: 0x40, baixo: 0x41, esquerda: 0x07, direita: 0x06, ok: 0x44,
+        volMais: 0x02, volMenos: 0x03, canalMais: 0x00, canalMenos: 0x01,
+        voltar: 0x28, canalAnt: 0x1A,
+        n0: 0x10, n1: 0x11, n2: 0x12, n3: 0x13, n4: 0x14, n5: 0x15, n6: 0x16, n7: 0x17, n8: 0x18, n9: 0x19,
+      },
+    },
+    samsung: {
+      nome: "Samsung", endereco: [0x07, 0x07], inicio: [4500, 4500],
+      teclas: {
+        ligar: 0x02, fonte: 0x01, mudo: 0x0F, menu: 0x1A, info: 0x1F, sair: 0x2D,
+        cima: 0x60, baixo: 0x61, esquerda: 0x65, direita: 0x62, ok: 0x68,
+        volMais: 0x07, volMenos: 0x0B, canalMais: 0x12, canalMenos: 0x10,
+        voltar: 0x58, canalAnt: 0x13,
+        n0: 0x11, n1: 0x04, n2: 0x05, n3: 0x06, n4: 0x08, n5: 0x09, n6: 0x0A, n7: 0x0C, n8: 0x0D, n9: 0x0E,
+      },
+    },
+    /*
+     * HTV por infravermelho: NEC estendido, endereço 80 FF (banco público Flipper-IRDB,
+     * Cable_Boxes/Starcom/Starcom_9947_HD.ir). O Liga/desliga (0x0A) já foi testado numa HTV 8;
+     * os outros vêm do mesmo controle e podem variar, principalmente Início, Voltar e Menu.
+     */
+    htv: {
+      nome: "HTV", endereco: [0x80, 0xFF], inicio: [9000, 4500],
+      teclas: {
+        ligar: 0x0A, mudo: 0x0D, menu: 0x1A, info: 0x0B, inicio: 0x1C, voltar: 0x40,
+        cima: 0x00, baixo: 0x01, esquerda: 0x03, direita: 0x02, ok: 0x1F,
+        volMais: 0x44, volMenos: 0x45, canalMais: 0x4B, canalMenos: 0x4C,
+        play: 0x46, recuar: 0x5E, avancar: 0x4A, midiaAnt: 0x1D, midiaProx: 0x0E,
+        n0: 0x10, n1: 0x11, n2: 0x12, n3: 0x13, n4: 0x14, n5: 0x15, n6: 0x16, n7: 0x17, n8: 0x18, n9: 0x19,
+      },
+    },
+  };
+  const FREQUENCIA_IR = 38000;
+  const temEmissor = (() => { try { return !!N.temEmissor(); } catch (e) { return false; } })();
+
+  /** Sinal infravermelho: durações em microssegundos (aceso, apagado, aceso, ...). */
+  function padraoIR(tv, acao) {
+    const t = TVS[tv], cmd = t.teclas[acao];
+    if (cmd === undefined) return null;
+    const bytes = [t.endereco[0], t.endereco[1], cmd, (~cmd) & 0xFF];
+    const p = [t.inicio[0], t.inicio[1]];
+    for (const b of bytes) for (let i = 0; i < 8; i++) p.push(560, (b >> i) & 1 ? 1690 : 560);
+    p.push(560);
+    return p;
   }
+
+  // Abas: casa, lg, samsung, htv. O HTV vai pelo Wi-Fi ("rede") ou por infravermelho ("ir").
+  let aparelho = ["casa", "lg", "samsung", "htv"].includes(preferencias.aparelho) ? preferencias.aparelho : "casa";
+  let viaHtv = preferencias.viaHtv === "ir" ? "ir" : "rede";
+  const usaIr = (ap) => ap === "lg" || ap === "samsung" || (ap === "htv" && viaHtv === "ir");
+  const NOMES = { lg: "TV LG", samsung: "TV Samsung", htv: "HTV" };
+
+  /** Manda a ação para um aparelho (o da aba aberta, se não disser). Devolve false se não deu. */
+  function mandar(acao, ap) {
+    ap = ap || aparelho;
+    if (ap === "htv" && viaHtv === "rede") {
+      const k = TECLAS_HTV[acao];
+      return k !== undefined && N.tecla(k, 0);
+    }
+    if (!usaIr(ap)) return false;
+    const p = padraoIR(ap, acao);
+    return !!(p && temEmissor && N.transmitir(FREQUENCIA_IR, p.join(",")));
+  }
+
+  function enviar(acao, forte, ap) {
+    ap = ap || aparelho;
+    vibrar(forte);
+    if (mandar(acao, ap)) return;
+    if (ap === "htv" && viaHtv === "rede") {
+      recado("Nenhum HTV conectado no Wi‑Fi ainda");
+      if (!estado.procurando) N.buscar();
+    } else if (!temEmissor) recado("Este celular não tem infravermelho");
+    else recado((NOMES[ap] || "Este aparelho") + " não tem essa tecla");
+  }
+
+  function aplicarAba() {
+    const b = document.body;
+    ["casa", "lg", "samsung", "htv"].forEach((a) => b.classList.toggle("ap-" + a, a === aparelho));
+    b.classList.toggle("ap-tv", aparelho === "lg" || aparelho === "samsung");
+    b.classList.toggle("via-rede", aparelho === "htv" && viaHtv === "rede");
+    b.classList.toggle("via-ir", aparelho === "htv" && viaHtv === "ir");
+    document.querySelectorAll("[data-aparelho]").forEach((x) => x.classList.toggle("sel", x.dataset.aparelho === aparelho));
+    document.querySelectorAll("[data-via]").forEach((x) => x.classList.toggle("sel", x.dataset.via === viaHtv));
+    // Para onde vão os botões de volume do próprio celular.
+    try { N.modoVolume(aparelho === "casa" ? "nenhum" : usaIr(aparelho) ? "ir" : "rede"); } catch (e) {}
+    desenharStatus();
+  }
+  function trocarAparelho(a) {
+    aparelho = a;
+    preferencias.aparelho = a; salvarPreferencias();
+    fechar();
+    aplicarAba();
+  }
+  function trocarVia(v) {
+    viaHtv = v;
+    preferencias.viaHtv = v; salvarPreferencias();
+    aplicarAba();
+    if (v === "ir") recado(temEmissor ? "Aponte o celular para o HTV" : "Este celular não tem infravermelho");
+  }
+  document.querySelectorAll("[data-aparelho]").forEach((b) =>
+    b.addEventListener("click", () => { if (b.dataset.aparelho !== aparelho) { vibrar(); trocarAparelho(b.dataset.aparelho); } }));
+  document.querySelectorAll("[data-via]").forEach((b) =>
+    b.addEventListener("click", () => { if (b.dataset.via !== viaHtv) { vibrar(); trocarVia(b.dataset.via); } }));
+  document.querySelectorAll("[data-ir-para]").forEach((b) =>
+    b.addEventListener("click", () => { vibrar(); trocarAparelho(b.dataset.irPara); }));
 
   // ---------- recado rápido ----------
   let tempoRecado;
@@ -401,8 +636,8 @@
   }
 
   // ---------- botões: toque, e repetição ao segurar ----------
-  document.querySelectorAll("[data-tecla]").forEach((b) => {
-    const tecla = +b.dataset.tecla, repete = b.hasAttribute("data-repete"), forte = b.hasAttribute("data-forte");
+  document.querySelectorAll("[data-acao]").forEach((b) => {
+    const acao = b.dataset.acao, para = b.dataset.para, repete = b.hasAttribute("data-repete"), forte = b.hasAttribute("data-forte");
     let espera, intervalo;
     const soltar = () => {
       clearTimeout(espera); clearInterval(intervalo);
@@ -411,10 +646,13 @@
     b.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       b.classList.add("ap");
-      enviar(tecla, forte);
+      const ap = para || aparelho;
+      enviar(acao, forte, ap);
+      // Infravermelho é mais lento: um sinal leva ~70 ms, então repete com mais folga.
+      const ir = usaIr(ap);
       if (repete) espera = setTimeout(() => {
-        intervalo = setInterval(() => { N.tecla(tecla, 0); vibrar(false); }, 110);
-      }, 380);
+        intervalo = setInterval(() => { if (mandar(acao, ap)) vibrar(false); }, ir ? 160 : 110);
+      }, ir ? 450 : 380);
     });
     ["pointerup", "pointercancel", "pointerleave"].forEach((t) => b.addEventListener(t, soltar));
     b.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -452,17 +690,17 @@
     if (!toque) return;
     const dx = e.clientX - toque.x, dy = e.clientY - toque.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < PASSO) return;
-    let tecla, rot;
-    if (Math.abs(dx) > Math.abs(dy)) { tecla = dx > 0 ? 22 : 21; rot = dx > 0 ? 90 : -90; }
-    else { tecla = dy > 0 ? 20 : 19; rot = dy > 0 ? 180 : 0; }
-    enviar(tecla);
+    let acao, rot;
+    if (Math.abs(dx) > Math.abs(dy)) { acao = dx > 0 ? "direita" : "esquerda"; rot = dx > 0 ? 90 : -90; }
+    else { acao = dy > 0 ? "baixo" : "cima"; rot = dy > 0 ? 180 : 0; }
+    enviar(acao);
     marca("flecha", 0, 0, rot);
     toque.x = e.clientX; toque.y = e.clientY; toque.moveu = true;
   });
   const fimToque = (e) => {
     if (!toque) return;
     if (!toque.moveu && Date.now() - toque.inicio < 350) {
-      enviar(23, true);
+      enviar("ok", true);
       marca("onda", e.clientX - toque.r.left, e.clientY - toque.r.top);
     }
     toque = null;
@@ -529,7 +767,7 @@
     vibrar();
   });
   campo.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); enviar(66); campo.value = ""; anterior = ""; }
+    if (e.key === "Enter") { e.preventDefault(); enviar("enter"); campo.value = ""; anterior = ""; }
   });
 
   // ---------- ajustes ----------
@@ -562,6 +800,9 @@
     p.querySelector("span").textContent = estado.procurando ? "Procurando…" : "Procurar de novo";
     $("#chave-vibrar").classList.toggle("ligada", preferencias.vibrar);
     $("#chave-volume").classList.toggle("ligada", N.volumeDoCelular());
+    $("#ir-texto").firstChild.textContent = temEmissor ? "Este celular tem infravermelho" : "Este celular não tem infravermelho";
+    $("#ir-sub").textContent = temEmissor ? "LG, Samsung e HTV (modo Infra) funcionam apontando o celular"
+      : "LG e Samsung não vão funcionar. O HTV funciona pelo Wi‑Fi.";
   }
   $("#procurar").onclick = () => { vibrar(); encontrados = []; N.buscar(); };
   $("#conectar-ip").onclick = () => {
@@ -571,18 +812,33 @@
   };
   $("#opcao-vibrar").onclick = () => { preferencias.vibrar = !preferencias.vibrar; salvarPreferencias(); vibrar(); desenharAjustes(); };
   $("#opcao-volume").onclick = () => { N.usarVolumeDoCelular(!N.volumeDoCelular()); vibrar(); desenharAjustes(); };
-  try { $("#versao").textContent = "Controle HTV " + N.versao() + " · sem anúncios"; } catch (e) {}
+  try { $("#versao").textContent = "Controle Remoto " + N.versao() + " · sem anúncios"; } catch (e) {}
 
   // ---------- estado da conexão ----------
+  /** [classe, texto] do estado de um aparelho. */
+  function situacao(ap, curto) {
+    if (usaIr(ap)) {
+      if (!temEmissor) return ["erro", "Sem infravermelho neste celular"];
+      return ["ok", curto ? "Infravermelho" : "Infravermelho · aponte para " + (ap === "htv" ? "o HTV" : "a TV")];
+    }
+    if (estado.problema === "sem-wifi") return ["erro", "Ligue o Wi‑Fi do celular"];
+    if (estado.problema === "porta") return ["erro", "Feche o app antigo do HTV"];
+    if (estado.ip && estado.online) return ["ok", "Wi‑Fi · conectado"];
+    if (estado.procurando) return ["esperando", "Procurando o HTV…"];
+    if (estado.ip) return ["esperando", "Wi‑Fi · reconectando…"];
+    return ["erro", curto ? "Wi‑Fi · não encontrado" : "HTV não encontrado · toque aqui"];
+  }
   function desenharStatus() {
     const s = $("#status"), t = $("#status-texto");
     s.classList.remove("ok", "esperando", "erro");
-    if (estado.problema === "sem-wifi") { s.classList.add("erro"); t.textContent = "Ligue o Wi‑Fi do celular"; }
-    else if (estado.problema === "porta") { s.classList.add("erro"); t.textContent = "Feche o app antigo do HTV"; }
-    else if (estado.ip && estado.online) { s.classList.add("ok"); t.textContent = "Conectado · " + estado.ip; }
-    else if (estado.procurando) { s.classList.add("esperando"); t.textContent = "Procurando o HTV…"; }
-    else if (estado.ip) { s.classList.add("esperando"); t.textContent = "Reconectando…"; }
-    else { s.classList.add("erro"); t.textContent = "HTV não encontrado · toque aqui"; }
+    const [cls, txt] = aparelho === "casa" ? ["ok", "Escolha um aparelho"] : situacao(aparelho, aparelho === "htv");
+    s.classList.add(cls); t.textContent = txt;
+    document.querySelectorAll("[data-status-de]").forEach((el) => {
+      const [c, x] = situacao(el.dataset.statusDe, true);
+      el.textContent = x;
+      const ponto = el.previousElementSibling;
+      ponto.className = "ponto"; ponto.parentElement.className = "status-mini " + c;
+    });
   }
 
   window.htv = {
@@ -598,13 +854,14 @@
         encontrados = e.aparelhos;
         if (!e.aparelhos.length && !estado.online) recado("Nenhum HTV respondeu nesta rede");
       } else if (e.tipo === "volume") {
-        recado(e.subir ? "Volume +" : "Volume −");
+        // Botões de volume do celular: vão para o aparelho da aba aberta.
+        if (aparelho !== "casa") enviar(e.subir ? "volMais" : "volMenos");
       }
       if (aberta && aberta.id === "janela-ajustes") desenharAjustes();
     },
     voltar: fechar,
   };
-  desenharStatus();
+  aplicarAba();
 })();
 </script>
 </body>
